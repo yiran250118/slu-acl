@@ -1,0 +1,30 @@
+{
+  "MixATIS": {
+    "blind_composed": {
+      "jb_source_rows": 878,
+      "eligible_unseen_in_train": 815,
+      "eligible_unseen_in_train_and_dev": 814,
+      "composed_pairs": 210
+    },
+    "blendx": {
+      "total": 1125,
+      "zero_overlap": 793,
+      "in_vocab_zero_overlap": 685
+    },
+    "theorem1_quartets": 80
+  },
+  "MixSNIPS": {
+    "blind_composed": {
+      "jb_source_rows": 700,
+      "eligible_unseen_in_train": 667,
+      "eligible_unseen_in_train_and_dev": 667,
+      "composed_pairs": 333
+    },
+    "blendx": {
+      "total": 2615,
+      "zero_overlap": 1796,
+      "in_vocab_zero_overlap": 1796
+    },
+    "theorem1_quartets": 17
+  }
+}
