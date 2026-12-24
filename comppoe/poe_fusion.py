@@ -13,6 +13,7 @@ try:
 except ImportError:
     _scipy_binomtest = None
 
+from comppoe.constrained_decode import decode_exact_k_intents
 from comppoe.data import factorized_slots_first_target, format_slots_first_prompt
 
 
@@ -166,12 +167,14 @@ def build_cross_score_records(
     batch_size: int = 32,
     view_g_adapter_name: Optional[str] = None,
     crf_d: Optional[Any] = None,
+    verify_subsets: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Run the Disagreement Gate and cross-score only disputed slot/intent candidates."""
+    """Run the Disagreement Gate, cross-score disputes, and run CompPoE-Verify on I_G ⊂neq I_D."""
     slot_types = sorted(schema["slot_types"])
     type_to_idx = {t: i for i, t in enumerate(slot_types)}
     intents_vocab = sorted(schema["intents"])
     intent_to_idx = {t: i for i, t in enumerate(intents_vocab)}
+    intent_list_g = intents_vocab if include_intent_list else None
 
     tf_queries: List[Tuple[Sequence[str], Sequence[Sequence[Any]], Sequence[str]]] = []
     tf_map: List[Tuple[int, str]] = []
@@ -191,6 +194,23 @@ def build_cross_score_records(
 
         int_dispute = d_intents != g_intents
         slot_dispute = (not intent_only) and (d_slots != g_slots)
+        is_strict_subset = (not g_err) and (set(g_intents) < set(d_intents))
+
+        g_verified: Optional[List[str]] = None
+        verify_consensus = False
+        if verify_subsets and is_strict_subset:
+            g_verified = decode_exact_k_intents(
+                model_g,
+                tokenizer_g,
+                words,
+                g_slots,
+                exact_k=len(d_intents),
+                schema=schema,
+                device=device,
+                intent_list=intent_list_g,
+                adapter_name=view_g_adapter_name,
+            )
+            verify_consensus = g_verified is not None and g_verified == d_intents
 
         rec: Dict[str, Any] = {
             "id": uid,
@@ -203,6 +223,9 @@ def build_cross_score_records(
             "g_slots": [list(x) for x in g_slots],
             "int_dispute": int_dispute,
             "slot_dispute": slot_dispute,
+            "subset_trigger": is_strict_subset,
+            "g_verified_intents": g_verified,
+            "verify_consensus": verify_consensus,
             "int_scores": {},
             "whole_slot_scores": {},
         }
@@ -344,7 +367,7 @@ def evaluate_fusion_records(
     """Evaluate standalone views, CompPoE (Margin PoE), fusion baselines, kappa, and McNemar tests."""
     alpha_int, alpha_slot = dev_calibrated_alphas
     n = len(rows)
-    rules = ["ViewD", "ViewG", "RerankG", "SelfConf", "LinearMoE", "DevCalPoE", "CompPoE"]
+    rules = ["ViewD", "ViewG", "RerankG", "SelfConf", "LinearMoE", "DevCalPoE", "CompPoE", "CompPoE_Verify"]
     hits: Dict[str, List[int]] = {k: [] for k in rules}
     sf1_counts: Dict[str, List[int]] = {k: [0, 0, 0] for k in rules}
     ia_counts: Dict[str, int] = {k: 0 for k in rules}
@@ -366,6 +389,7 @@ def evaluate_fusion_records(
             gd, gg = _view_g_intent_score(sc, "D"), _view_g_intent_score(sc, "G")
             margin_d = dd - dg
             margin_g = gg - gd
+            poe_i = di if margin_d >= margin_g else gi_p
             idec = {
                 "ViewD": di,
                 "ViewG": gi_p,
@@ -373,7 +397,8 @@ def evaluate_fusion_records(
                 "SelfConf": di if dd >= gg else gi_p,
                 "LinearMoE": di if _logaddexp(dd, gd) >= _logaddexp(dg, gg) else gi_p,
                 "DevCalPoE": di if (alpha_int * margin_d >= margin_g) else gi_p,
-                "CompPoE": di if margin_d >= margin_g else gi_p,
+                "CompPoE": poe_i,
+                "CompPoE_Verify": di if rec.get("verify_consensus") else poe_i,
             }
             int_lam = {float(lam): (di if margin_d >= float(lam) * margin_g else gi_p) for lam in lambda_grid}
 
@@ -393,6 +418,7 @@ def evaluate_fusion_records(
                 dd, dg, gd, gg = ws["d_lp_D"], ws["d_lp_G"], ws["g_lp_D"], ws["g_lp_G"]
                 margin_d = dd - dg
                 margin_g = gg - gd
+                poe_s = ds if margin_d >= margin_g else gs_p
                 sdec = {
                     "ViewD": ds,
                     "ViewG": gs_p,
@@ -400,7 +426,8 @@ def evaluate_fusion_records(
                     "SelfConf": ds if dd >= gg else gs_p,
                     "LinearMoE": ds if _logaddexp(dd, gd) >= _logaddexp(dg, gg) else gs_p,
                     "DevCalPoE": ds if (alpha_slot * margin_d >= margin_g) else gs_p,
-                    "CompPoE": ds if margin_d >= margin_g else gs_p,
+                    "CompPoE": poe_s,
+                    "CompPoE_Verify": poe_s,
                 }
                 slot_lam = {float(lam): (ds if margin_d >= float(lam) * margin_g else gs_p) for lam in lambda_grid}
 
@@ -444,11 +471,21 @@ def evaluate_fusion_records(
         h_poe for h_d, h_g, h_poe in zip(hits["ViewD"], hits["ViewG"], hits["CompPoE"]) if h_d != h_g
     )
 
+    sub_trigs = sum(1 for r in records if r.get("subset_trigger"))
+    cons_hits = sum(1 for r in records if r.get("verify_consensus"))
+    cons_ok = sum(1 for r in records if r.get("verify_consensus") and set(r["d_intents"]) == set(r["gold_intents"]))
+
     summary: Dict[str, Any] = {
         "n": n,
         "dispute_rate_pct": round(
             100.0 * sum(1 for r in records if r["int_dispute"] or r["slot_dispute"]) / max(1, n), 2
         ),
+        "verify_diagnostics": {
+            "subset_triggers": sub_trigs,
+            "trigger_rate_pct": round(100.0 * sub_trigs / max(1, n), 2),
+            "consensus_hits": cons_hits,
+            "consensus_precision_pct": round(100.0 * cons_ok / max(1, cons_hits), 2),
+        },
         "kappa": round(kappa, 4),
         "complementary_count": n_comp,
         "complementary_resolution_pct": round(100.0 * comp_resolved / max(1, n_comp), 2) if n_comp else 100.0,
@@ -458,6 +495,10 @@ def evaluate_fusion_records(
         "mcnemar_comppoe_vs": {
             k: mcnemar_exact(hits["CompPoE"], hits[k])
             for k in ["ViewD", "ViewG", "RerankG", "SelfConf", "LinearMoE"]
+        },
+        "mcnemar_verify_vs": {
+            k: mcnemar_exact(hits["CompPoE_Verify"], hits[k])
+            for k in ["CompPoE", "ViewD", "ViewG", "RerankG", "SelfConf", "LinearMoE"]
         },
     }
 

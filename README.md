@@ -10,8 +10,8 @@ Multi-intent Spoken Language Understanding (SLU) jointly detects an utterance's 
    Preserves causal masking via two-read input presentation, pairing a minimal 2-linear-layer + exact BIO linear-chain CRF head (`--head-type crf`, default) or pure 2-linear head (`--head-type linear`) trained with **Exact Joint Negative Log-Likelihood** ($\mathcal{L}_D = -\ell_D(S^\star\mid x) - \ell_D(I^\star\mid x)$, zero augmentation). An optional context-factorized head (`--head-type context`) is also included for reproducing open-domain multi-word span experiments.
 2. **View G (`comppoe/view_g.py`, `comppoe/constrained_decode.py`) — Slots-First Constrained JSON Parser (`LoRA-G`):**
    Generates canonical left-to-right `{"slots": [[text, occ, entity, role], ...], "intents": [...]}` frames using **two-step lazy byte-level prefix-constrained decoding** (`ExactSourceLatticeProcessor` with pre-indexed 1-byte $T_1$ and 2-byte $T_2$ token tables, plus `ExactKSourceLatticeState` for Oracle-$K$ diagnostics), guaranteeing `100%` valid spans and a 1-to-1 bijection between canonical slot JSON and legal BIO sequences at `<1%` latency overhead.
-3. **Disagreement-Gated Margin PoE (`comppoe/poe_fusion.py`, `comppoe/pipeline.py`):**
-   Exits at zero extra cost whenever both views agree ($u_D = u_G$). On disagreements, each view scores the competing view's candidate and unit-weight within-view margin Product-of-Experts selects $\hat{u}$:
+3. **Cross-Paradigm Verification & Disagreement-Gated Margin PoE (`comppoe/poe_fusion.py`, `comppoe/pipeline.py`):**
+   Exits at zero extra cost whenever both views agree ($u_D = u_G$). On strict subset disputes ($I_G \subsetneq I_D$, the structural signature of autoregressive premature stopping), **CompPoE-Verify** runs a zero-hyperparameter blind verification query $I_G^{(|I_D|)}$ via `ExactKSourceLatticeProcessor` and accepts $I_D$ if both independent output factorizations reach exact set consensus ($I_G^{(|I_D|)} = I_D$). On all remaining disagreements, each view cross-scores the competing candidate in the shared bijective space and equal-weight within-view margin Product-of-Experts selects $\hat{u}$:
    $$\hat{u} = u_D \iff \underbrace{\ell_D(u_D \mid x) - \ell_D(u_G \mid x)}_{\Delta_D} > \underbrace{\ell_G(u_G \mid x) - \ell_G(u_D \mid x)}_{\Delta_G}.$$
 
 ---
@@ -126,4 +126,4 @@ python scripts/run_comppoe.py \
   --output-dir outputs/mixsnips_llama_s42
 ```
 
-Evaluation writes per-utterance cross-view scores (`<split>_cross_scores.json`) and complete metrics, fusion rule comparisons (`ViewD`, `ViewG`, `RerankG`, `SelfConf`, `LinearMoE`, `DevCalPoE`, `CompPoE`), $\lambda$-sensitivity sweeps, Cohen's $\kappa$, and exact two-sided McNemar $p$-values (`comppoe_summary.json`).
+Evaluation writes per-utterance cross-view scores (`<split>_cross_scores.json`) and complete metrics, fusion rule comparisons (`ViewD`, `ViewG`, `RerankG`, `SelfConf`, `LinearMoE`, `DevCalPoE`, `CompPoE`, `CompPoE_Verify`), verification diagnostics, $\lambda$-sensitivity sweeps, Cohen's $\kappa$, and exact two-sided McNemar $p$-values (`comppoe_summary.json`).

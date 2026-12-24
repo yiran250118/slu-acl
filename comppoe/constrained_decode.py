@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import torch
 from transformers import LogitsProcessor, LogitsProcessorList
 
-from comppoe.data import format_slots_first_prompt, parse_factorized, type_pairs
+from comppoe.data import factorized_slots_first_target, format_slots_first_prompt, parse_factorized, type_pairs
 
 
 class SourceLatticeState:
@@ -451,6 +451,80 @@ class ExactSourceLatticeProcessor(LogitsProcessor):
                     out[0, tid] = 0.0
                     return out
         return scores
+
+
+class ExactKSourceLatticeProcessor(ExactSourceLatticeProcessor):
+    """ExactSourceLatticeProcessor constraining the emitted intent set to exact cardinality K."""
+
+    def __init__(
+        self,
+        tokenizer: Any,
+        tokens: Sequence[str],
+        schema: Dict[str, Any],
+        prompt_len: int,
+        exact_k: int,
+    ):
+        self.state = ExactKSourceLatticeState(tokens, schema, exact_k=exact_k)
+        self.prompt_len = prompt_len
+        self.eos_id = tokenizer.eos_token_id
+        _ensure_prefix_tables(tokenizer)
+        self.id_bytes = tokenizer._comppoe_id_bytes
+        self.t1 = tokenizer._comppoe_t1
+        self.t2 = tokenizer._comppoe_t2
+
+
+@torch.inference_mode()
+def decode_exact_k_intents(
+    model: Any,
+    tokenizer: Any,
+    tokens: Sequence[str],
+    slots: Sequence[Sequence[Any]],
+    exact_k: int,
+    schema: Dict[str, Any],
+    device: torch.device,
+    intent_list: Optional[Sequence[str]] = None,
+    max_new_tokens: int = 96,
+    adapter_name: Optional[str] = None,
+) -> Optional[List[str]]:
+    """Decode View G's highest-scoring exact-K intent set given a fixed canonical slots prefix."""
+    if exact_k == 0:
+        return []
+    if adapter_name is not None and hasattr(model, "set_adapter"):
+        model.set_adapter(adapter_name)
+    model.eval()
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    supports_logits_to_keep = "logits_to_keep" in inspect.signature(base.forward).parameters
+
+    prompt_str = format_slots_first_prompt(tokenizer, tokens, intent_list=intent_list)
+    slots_prefix = factorized_slots_first_target({"tokens": list(tokens), "slots": list(slots), "intents": []})[:-2]
+    prompt_ids = tokenizer.encode(prompt_str, add_special_tokens=False)
+    pref_full_ids = prompt_ids + tokenizer.encode(slots_prefix, add_special_tokens=False)
+    in_ids = torch.tensor([pref_full_ids], dtype=torch.long, device=device)
+
+    proc = ExactKSourceLatticeProcessor(tokenizer, tokens, schema, prompt_len=len(prompt_ids), exact_k=exact_k)
+    gen_kwargs: Dict[str, Any] = {
+        "input_ids": in_ids,
+        "attention_mask": torch.ones_like(in_ids),
+        "max_new_tokens": max_new_tokens,
+        "do_sample": False,
+        "temperature": None,
+        "top_p": None,
+        "pad_token_id": tokenizer.pad_token_id,
+        "eos_token_id": tokenizer.eos_token_id,
+        "logits_processor": LogitsProcessorList([proc]),
+        "use_cache": True,
+    }
+    if supports_logits_to_keep:
+        gen_kwargs["logits_to_keep"] = 1
+    gen = model.generate(**gen_kwargs)
+    new_toks = gen[0, len(prompt_ids):].detach().cpu().tolist()
+    if tokenizer.eos_token_id in new_toks:
+        new_toks = new_toks[:new_toks.index(tokenizer.eos_token_id)]
+    raw = tokenizer.decode(new_toks, skip_special_tokens=True).strip()
+    pred, err = parse_factorized(raw, tokens, schema, allow_empty_intents=(exact_k == 0))
+    if err is not None or pred is None:
+        return None
+    return sorted(set(pred["intents"]))
 
 
 @torch.inference_mode()

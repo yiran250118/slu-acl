@@ -105,6 +105,7 @@ class SingleBackboneCompPoE:
         batch_size_d: int = 32,
         batch_size_g: int = 48,
         batch_size_poe: int = 32,
+        verify_subsets: bool = True,
     ) -> Dict[str, Any]:
         out_path = Path(output_dir) if output_dir is not None else None
         if out_path is not None:
@@ -154,6 +155,7 @@ class SingleBackboneCompPoE:
                 batch_size=batch_size_poe,
                 view_g_adapter_name="view_g",
                 crf_d=getattr(self.heads_d, "crf", None),
+                verify_subsets=verify_subsets,
             )
             raw_records_by_split[split_name] = records
             repair_by_split[split_name] = repair_stats
@@ -185,6 +187,7 @@ class SingleBackboneCompPoE:
             print(
                 f"[CompPoE | {split_name}] ViewD={audit['metrics']['ViewD']} | "
                 f"ViewG={audit['metrics']['ViewG']} | CompPoE={audit['metrics']['CompPoE']} | "
+                f"CompPoE-Verify={audit['metrics']['CompPoE_Verify']} | "
                 f"kappa={audit['kappa']} | repair={repair_by_split[split_name]['num_repaired']}/"
                 f"{repair_by_split[split_name]['num_failed_unconstrained']}",
                 flush=True,
