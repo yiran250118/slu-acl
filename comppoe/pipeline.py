@@ -46,6 +46,15 @@ class SingleBackboneCompPoE:
         self.schema_intent_bridge = schema_intent_bridge
         self.include_intent_list_g = include_intent_list_g
         self.allow_empty_intents = allow_empty_intents
+        self.head_type = "crf"
+        self.single_read = False
+        manifest_path = self.view_d_dir / "train_manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.head_type = str(manifest.get("head_type", "context"))
+            self.single_read = bool(manifest.get("single_read", False))
+            if "schema_intent_bridge" in manifest:
+                self.schema_intent_bridge = bool(manifest["schema_intent_bridge"])
         self.device = init_and_reset_cuda_peaks(device)
 
         self.tokenizer = load_tokenizer(model_name_or_path, cache_dir=cache_dir)
@@ -61,6 +70,7 @@ class SingleBackboneCompPoE:
             schema,
             device=device,
             heads_path=self.view_d_dir / "context_heads.pt",
+            head_type=self.head_type,
         )
 
         peft_model = PeftModel.from_pretrained(
@@ -93,7 +103,7 @@ class SingleBackboneCompPoE:
         splits: Dict[str, Tuple[Sequence[Dict[str, Any]], bool]],
         output_dir: Optional[Path | str] = None,
         batch_size_d: int = 32,
-        batch_size_g: int = 24,
+        batch_size_g: int = 48,
         batch_size_poe: int = 32,
     ) -> Dict[str, Any]:
         out_path = Path(output_dir) if output_dir is not None else None
@@ -113,6 +123,7 @@ class SingleBackboneCompPoE:
                 device=self.device,
                 batch_size=batch_size_d,
                 schema_intent_bridge=self.schema_intent_bridge,
+                single_read=self.single_read,
                 allow_empty_intents=self.allow_empty_intents,
                 adapter_name="view_d",
             )
@@ -142,6 +153,7 @@ class SingleBackboneCompPoE:
                 include_intent_list=self.include_intent_list_g,
                 batch_size=batch_size_poe,
                 view_g_adapter_name="view_g",
+                crf_d=getattr(self.heads_d, "crf", None),
             )
             raw_records_by_split[split_name] = records
             repair_by_split[split_name] = repair_stats

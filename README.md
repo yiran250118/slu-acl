@@ -6,10 +6,10 @@ Official PyTorch implementation of **CompPoE** (*Complementary-Paradigm Product-
 
 Multi-intent Spoken Language Understanding (SLU) jointly detects an utterance's active intent set $I \subseteq \mathcal{I}$ and word-level BIO slot tags $S = (t_1, \dots, t_N) \in \mathcal{S}^N$. Rather than training two separate backbones or a single shared multi-task adapter, **CompPoE** freezes a single decoder-only LLM (`meta-llama/Llama-3.1-8B-Instruct` or `Qwen/Qwen2.5-7B-Instruct`) in `bfloat16` and attaches two isolated rank-16 LoRA adapters (`1.04%` trainable parameters combined):
 
-1. **View D (`comppoe/view_d.py`) — Two-Read Echo Parallel Tagger (`LoRA-D` + `<1M` Context Heads):**
-   Preserves causal masking via two-read input presentation separated by a deterministically rotated schema intent list (`IntentBridge`), combining gated Read-1/Read-2 representations, low-rank adjacent/role-order context residuals ($\Delta^{\text{adj}}, \Delta^{\text{ord}}$), BIO-constrained Viterbi decoding, and parallel Bernoulli intent readouts.
+1. **View D (`comppoe/view_d.py`) — Two-Read Echo Parallel Tagger (`LoRA-D` + `<1M` Head):**
+   Preserves causal masking via two-read input presentation, pairing a minimal 2-linear-layer + exact BIO linear-chain CRF head (`--head-type crf`, default) or pure 2-linear head (`--head-type linear`) trained with **Exact Joint Negative Log-Likelihood** ($\mathcal{L}_D = -\ell_D(S^\star\mid x) - \ell_D(I^\star\mid x)$, zero augmentation). An optional context-factorized head (`--head-type context`) is also included for reproducing open-domain multi-word span experiments.
 2. **View G (`comppoe/view_g.py`, `comppoe/constrained_decode.py`) — Slots-First Constrained JSON Parser (`LoRA-G`):**
-   Generates canonical left-to-right `{"slots": [[text, occ, entity, role], ...], "intents": [...]}` frames using **two-step lazy byte-level prefix-constrained decoding** (`ExactSourceLatticeProcessor` with pre-indexed 1-byte $T_1$ and 2-byte $T_2$ token tables), guaranteeing `100%` valid spans and a 1-to-1 bijection with legal word-level BIO sequences at `<1%` latency overhead.
+   Generates canonical left-to-right `{"slots": [[text, occ, entity, role], ...], "intents": [...]}` frames using **two-step lazy byte-level prefix-constrained decoding** (`ExactSourceLatticeProcessor` with pre-indexed 1-byte $T_1$ and 2-byte $T_2$ token tables, plus `ExactKSourceLatticeState` for Oracle-$K$ diagnostics), guaranteeing `100%` valid spans and a 1-to-1 bijection between canonical slot JSON and legal BIO sequences at `<1%` latency overhead.
 3. **Disagreement-Gated Margin PoE (`comppoe/poe_fusion.py`, `comppoe/pipeline.py`):**
    Exits at zero extra cost whenever both views agree ($u_D = u_G$). On disagreements, each view scores the competing view's candidate and unit-weight within-view margin Product-of-Experts selects $\hat{u}$:
    $$\hat{u} = u_D \iff \underbrace{\ell_D(u_D \mid x) - \ell_D(u_G \mid x)}_{\Delta_D} > \underbrace{\ell_G(u_G \mid x) - \ell_G(u_D \mid x)}_{\Delta_G}.$$
@@ -70,28 +70,34 @@ python scripts/verify_end_to_end.py \
 `scripts/run_comppoe.py` trains `LoRA-D` (View D) and `LoRA-G` (View G) and automatically evaluates single-backbone **CompPoE** across official **Dev**, **Test**, **Unseen 2-Clause**, and **BlendX OOD** (including Zero-Overlap and $K$-intent breakdowns):
 
 ```bash
-# MixSNIPS (In-Split Augmented Training, Llama-3.1-8B-Instruct)
-python scripts/run_comppoe.py \
-  --dataset mixsnips \
-  --model meta-llama/Llama-3.1-8B-Instruct \
-  --seed 42 \
-  --output-dir outputs/mixsnips_llama_s42
-
-# MixSNIPS (Unaugmented [0x] Training)
-python scripts/run_comppoe.py \
-  --dataset mixsnips \
-  --model meta-llama/Llama-3.1-8B-Instruct \
-  --no-augment \
-  --seed 42 \
-  --output-dir outputs/mixsnips_llama_0x_s42
-
-# MixATIS (In-Split Augmented Training, Llama-3.1-8B-Instruct or Qwen2.5-7B-Instruct)
+# MixATIS (Default: Unaugmented 0x, Minimal Linear+CRF + Exact Joint NLL)
 python scripts/run_comppoe.py \
   --dataset mixatis \
   --model meta-llama/Llama-3.1-8B-Instruct \
+  --head-type crf \
   --seed 42 \
-  --output-dir outputs/mixatis_llama_s42
+  --output-dir outputs/mixatis_llama_0x_crf_s42
+
+# MixSNIPS (Default: Unaugmented 0x, Minimal Linear+CRF or 2-Layer Linear)
+python scripts/run_comppoe.py \
+  --dataset mixsnips \
+  --model meta-llama/Llama-3.1-8B-Instruct \
+  --head-type linear \
+  --seed 42 \
+  --output-dir outputs/mixsnips_llama_0x_linear_s42
+
+# MixSNIPS (Optional In-Split Augmented Training with Context-Factorized Head)
+python scripts/run_comppoe.py \
+  --dataset mixsnips \
+  --model meta-llama/Llama-3.1-8B-Instruct \
+  --head-type context \
+  --loss-mode scaled \
+  --augment \
+  --seed 42 \
+  --output-dir outputs/mixsnips_llama_ctx_aug_s42
 ```
+
+> **Memory & Speed Note:** On `NVIDIA A100-40GB`, gradient checkpointing is disabled by default (`~28–31 GiB` peak training VRAM, `~5×` faster). Pass `--grad-ckpt` on smaller GPUs (`24 GiB`).
 
 ### 2. Natural Multi-Intent Dialogue (`NLU++` 5-Fold Cross-Validation)
 

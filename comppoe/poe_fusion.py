@@ -31,8 +31,9 @@ def score_view_d_slots(
     view_d_record: Dict[str, Any],
     slots: Sequence[Sequence[Any]],
     type_to_idx: Dict[str, int],
+    crf: Optional[Any] = None,
 ) -> float:
-    """Compute l_D(S | x) = sum_{i=1}^N log p_D(t_i | x) in O(N) via emission lookup."""
+    """Compute l_D(S | x) via exact BIO-CRF log-probability (if CRF head) or O(N) emission sum."""
     bio_lp = view_d_record["bio_log_probs"]
     length = bio_lp.shape[0]
     tag_ids = [0] * length
@@ -43,6 +44,13 @@ def score_view_d_slots(
             tag_ids[a_i] = 1 + 2 * ti
             for pos in range(a_i + 1, b_i):
                 tag_ids[pos] = 2 + 2 * ti
+    if crf is not None and view_d_record.get("is_crf"):
+        dev = crf.transitions.device
+        em = torch.as_tensor(bio_lp, dtype=torch.float32, device=dev).unsqueeze(0)
+        tags = torch.tensor(tag_ids, dtype=torch.long, device=dev).unsqueeze(0)
+        mask = torch.ones((1, length), dtype=torch.bool, device=dev)
+        with torch.no_grad():
+            return float(crf.log_prob(em, tags, mask).item())
     return float(sum(bio_lp[i, tid] for i, tid in enumerate(tag_ids)))
 
 
@@ -157,6 +165,7 @@ def build_cross_score_records(
     include_intent_list: bool = False,
     batch_size: int = 32,
     view_g_adapter_name: Optional[str] = None,
+    crf_d: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
     """Run the Disagreement Gate and cross-score only disputed slot/intent candidates."""
     slot_types = sorted(schema["slot_types"])
@@ -215,8 +224,8 @@ def build_cross_score_records(
 
         if slot_dispute:
             rec["whole_slot_scores"] = {
-                "d_lp_D": score_view_d_slots(rd, d_slots, type_to_idx),
-                "d_lp_G": score_view_d_slots(rd, g_slots, type_to_idx),
+                "d_lp_D": score_view_d_slots(rd, d_slots, type_to_idx, crf=crf_d),
+                "d_lp_G": score_view_d_slots(rd, g_slots, type_to_idx, crf=crf_d),
             }
             tf_map.append((ri, "slot_D"))
             tf_queries.append((words, d_slots, g_intents))

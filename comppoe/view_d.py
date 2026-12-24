@@ -1,4 +1,4 @@
-"""View D: Two-Read Echo Parallel Tagger with Lightweight Context-Factorized Heads (<1M params)."""
+"""View D: Two-Read Echo Parallel Tagger with Minimal Linear/CRF or Context Heads (<1M params)."""
 from __future__ import annotations
 
 from bisect import bisect_right
@@ -95,6 +95,27 @@ def aligned_read_positions(
     return [positions[:split], positions[split:]]
 
 
+def encode_single_read_utterance(
+    tokens: Sequence[str],
+    tokenizer: Any,
+    max_length: int = 1024,
+) -> Dict[str, Any]:
+    """Single-read causal ablation encoding (no input repetition)."""
+    text = " ".join(tokens)
+    prefix = "Read the utterance and identify its intents and word-level slots.\nUtterance: "
+    full = prefix + text
+    encoded = tokenizer(full, add_special_tokens=True, return_offsets_mapping=True)
+    offsets = encoded.pop("offset_mapping")
+    positions = aligned_read_positions((tokens, tokens), [len(prefix), len(prefix)], offsets)
+    if len(encoded["input_ids"]) > max_length:
+        raise ValueError(f"Utterance subword length ({len(encoded['input_ids'])}) exceeds max_length={max_length}")
+    return {
+        **encoded,
+        "first_positions": positions[0],
+        "second_positions": positions[1],
+    }
+
+
 def encode_two_read_utterance(
     tokens: Sequence[str],
     tokenizer: Any,
@@ -129,12 +150,13 @@ class TagExamples(torch.utils.data.Dataset):
         schema: Dict[str, Any],
         max_length: int = 1024,
         schema_intent_bridge: bool = True,
+        single_read: bool = False,
         augment: bool = False,
     ):
         sorted_intents = sorted(schema["intents"])
         sorted_types = sorted(schema["slot_types"])
         type_to_idx = {t: i for i, t in enumerate(sorted_types)}
-        intent_bridge = IntentBridge(tokenizer, sorted_intents) if schema_intent_bridge else None
+        intent_bridge = IntentBridge(tokenizer, sorted_intents) if (schema_intent_bridge and not single_read) else None
 
         active_rows: List[Dict[str, Any]] = []
         self.augment_stats: Optional[Dict[str, Any]] = None
@@ -149,9 +171,12 @@ class TagExamples(torch.utils.data.Dataset):
 
         self.items: List[Dict[str, Any]] = []
         for row in active_rows:
-            item = encode_two_read_utterance(
-                row["tokens"], tokenizer, max_length=max_length, intent_bridge=intent_bridge
-            )
+            if single_read:
+                item = encode_single_read_utterance(row["tokens"], tokenizer, max_length=max_length)
+            else:
+                item = encode_two_read_utterance(
+                    row["tokens"], tokenizer, max_length=max_length, intent_bridge=intent_bridge
+                )
             labels = [0] * len(row["tokens"])
             for a, b, k in row.get("slots", []):
                 a_i, b_i, k_s = int(a), int(b), str(k)
@@ -210,8 +235,136 @@ class TagCollator:
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Context-Factorized Heads (<1M Parameters) & BIO Viterbi
+# Minimal Linear / Exact BIO Linear-Chain CRF Heads & Optional Context Heads
 # ---------------------------------------------------------------------------
+
+class ExactBIOLinearCRF(nn.Module):
+    """Exact BIO-constrained linear-chain CRF over states: 0=O, 1+2k=B-k, 2+2k=I-k."""
+
+    NEG_INF = -1e4
+
+    def __init__(self, num_slot_types: int):
+        super().__init__()
+        self.num_slot_types = int(num_slot_types)
+        self.num_tags = 1 + 2 * self.num_slot_types
+        self.start_transitions = nn.Parameter(torch.zeros(self.num_tags))
+        self.end_transitions = nn.Parameter(torch.zeros(self.num_tags))
+        self.transitions = nn.Parameter(torch.zeros(self.num_tags, self.num_tags))
+
+        start_legal = torch.ones(self.num_tags, dtype=torch.bool)
+        for k in range(self.num_slot_types):
+            start_legal[2 + 2 * k] = False
+
+        trans_legal = torch.zeros(self.num_tags, self.num_tags, dtype=torch.bool)
+        trans_legal[:, 0] = True
+        for k in range(self.num_slot_types):
+            b_idx, i_idx = 1 + 2 * k, 2 + 2 * k
+            trans_legal[:, b_idx] = True
+            trans_legal[b_idx, i_idx] = True
+            trans_legal[i_idx, i_idx] = True
+
+        self.register_buffer("start_legal", start_legal)
+        self.register_buffer("trans_legal", trans_legal)
+
+    def _masked_params(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        neg = self.start_transitions.new_tensor(self.NEG_INF, dtype=torch.float32)
+        st = torch.where(self.start_legal, self.start_transitions.float(), neg)
+        tr = torch.where(self.trans_legal, self.transitions.float(), neg)
+        return st, tr, self.end_transitions.float()
+
+    def log_partition(self, emissions: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        em = emissions.float()
+        st, tr, et = self._masked_params()
+        _, seq_len, _ = em.shape
+        alpha = em[:, 0, :] + st.unsqueeze(0)
+        for t in range(1, seq_len):
+            scores = alpha.unsqueeze(2) + tr.unsqueeze(0) + em[:, t, :].unsqueeze(1)
+            next_alpha = torch.logsumexp(scores, dim=1)
+            alpha = torch.where(mask[:, t].unsqueeze(1), next_alpha, alpha)
+        return torch.logsumexp(alpha + et.unsqueeze(0), dim=1)
+
+    def sequence_score(self, emissions: torch.Tensor, tags: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        em = emissions.float()
+        st, tr, et = self._masked_params()
+        bsz, seq_len, _ = em.shape
+        safe_tags = tags.clamp_min(0)
+        b_idx = torch.arange(bsz, device=em.device)
+        score = st[safe_tags[:, 0]] + em[b_idx, 0, safe_tags[:, 0]]
+        for t in range(1, seq_len):
+            step = tr[safe_tags[:, t - 1], safe_tags[:, t]] + em[b_idx, t, safe_tags[:, t]]
+            score = score + step * mask[:, t].float()
+        last_pos = mask.long().sum(dim=1).clamp_min(1) - 1
+        return score + et[safe_tags[b_idx, last_pos]]
+
+    def log_prob(self, emissions: torch.Tensor, tags: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        return self.sequence_score(emissions, tags, mask) - self.log_partition(emissions, mask)
+
+    @torch.no_grad()
+    def viterbi_decode(self, emissions: torch.Tensor, length: int, slot_types: Sequence[str]) -> List[str]:
+        if length == 0:
+            return []
+        em = emissions[:length].detach().float().cpu()
+        st, tr, et = [x.detach().float().cpu() for x in self._masked_params()]
+        prev = em[0] + st
+        back: List[torch.Tensor] = []
+        for t in range(1, length):
+            best_prev, argmax_prev = (prev.unsqueeze(1) + tr).max(dim=0)
+            prev = best_prev + em[t]
+            back.append(argmax_prev)
+        state = int((prev + et).argmax().item())
+        path = [state]
+        for bp in reversed(back):
+            state = int(bp[state].item())
+            path.append(state)
+        return ["O" if s == 0 else ("B-" if s % 2 else "I-") + slot_types[(s - 1) // 2] for s in reversed(path)]
+
+
+class VanillaLinearHeads(nn.Module):
+    """Minimal 2-linear-layer View D head: linear BIO emissions + mean-pooled linear multi-intent."""
+
+    head_type = "linear"
+
+    def __init__(self, hidden: int, num_types: int, num_intents: int):
+        super().__init__()
+        self.slot_proj = nn.Linear(hidden, 1 + 2 * num_types)
+        self.intent_proj = nn.Linear(hidden, num_intents)
+
+    def forward(
+        self,
+        first: torch.Tensor,
+        second: torch.Tensor,
+        whole: torch.Tensor,
+        word_mask: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        del first, whole
+        emissions = F.log_softmax(self.slot_proj(second.float()), dim=-1)
+        pooled = (second.float() * word_mask[..., None].float()).sum(dim=1) / word_mask.sum(dim=1, keepdim=True).clamp_min(1).float()
+        return emissions, self.intent_proj(pooled), None
+
+
+class SimpleCRFHeads(nn.Module):
+    """Minimal 2-linear-layer + exact BIO linear-chain CRF View D head."""
+
+    head_type = "crf"
+
+    def __init__(self, hidden: int, num_types: int, num_intents: int):
+        super().__init__()
+        self.slot_proj = nn.Linear(hidden, 1 + 2 * num_types)
+        self.crf = ExactBIOLinearCRF(num_types)
+        self.intent_proj = nn.Linear(hidden, num_intents)
+
+    def forward(
+        self,
+        first: torch.Tensor,
+        second: torch.Tensor,
+        whole: torch.Tensor,
+        word_mask: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        del first, whole
+        emissions = self.slot_proj(second.float())
+        pooled = (second.float() * word_mask[..., None].float()).sum(dim=1) / word_mask.sum(dim=1, keepdim=True).clamp_min(1).float()
+        return emissions, self.intent_proj(pooled), None
+
 
 def _peer_starts(boundaries: torch.Tensor, valid: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     batch, width = boundaries.shape
@@ -308,7 +461,9 @@ class IntentNameEvidence(nn.Module):
 
 
 class ContextHeads(nn.Module):
-    """Lightweight classification heads (<1M parameters) for View D."""
+    """Lightweight context-factorized classification heads (<1M parameters) for View D."""
+
+    head_type = "context"
 
     def __init__(self, hidden: int, num_types: int, num_intents: int, rank: int = 32):
         super().__init__()
@@ -366,17 +521,25 @@ def view_d_objective(
     intent_logits: torch.Tensor,
     labels: torch.Tensor,
     intent_targets: torch.Tensor,
+    loss_mode: str = "exact_nll",
+    crf: Optional[ExactBIOLinearCRF] = None,
 ) -> torch.Tensor:
-    """Word-summed BIO negative log-likelihood plus word-scaled intent BCE."""
+    """Exact Joint Negative Log-Likelihood matching Margin PoE (or legacy word-scaled BCE)."""
     valid = labels != -100
-    slot_loss = F.nll_loss(
-        log_probs.reshape(-1, log_probs.shape[-1]),
-        labels.reshape(-1),
-        ignore_index=-100,
-        reduction="sum",
-    )
-    intent_bce = F.binary_cross_entropy_with_logits(intent_logits, intent_targets, reduction="none").mean(-1)
-    return slot_loss + (intent_bce * valid.sum(-1)).sum()
+    if crf is not None:
+        slot_loss = -crf.log_prob(log_probs, labels, valid).sum()
+    else:
+        slot_loss = F.nll_loss(
+            log_probs.reshape(-1, log_probs.shape[-1]),
+            labels.reshape(-1),
+            ignore_index=-100,
+            reduction="sum",
+        )
+    if loss_mode == "scaled":
+        intent_bce = F.binary_cross_entropy_with_logits(intent_logits.float(), intent_targets.float(), reduction="none").mean(-1)
+        return slot_loss + (intent_bce * valid.sum(-1)).sum()
+    intent_loss = F.binary_cross_entropy_with_logits(intent_logits.float(), intent_targets.float(), reduction="sum")
+    return slot_loss + intent_loss
 
 
 def bio_viterbi(log_probs: torch.Tensor, slot_types: Sequence[str]) -> List[str]:
@@ -411,8 +574,9 @@ def _unwrap_transformer(model: Any) -> Any:
 
 def forward_view_d(
     causal_lm: Any,
-    heads: ContextHeads,
+    heads: nn.Module,
     batch: Dict[str, torch.Tensor],
+    loss_mode: str = "exact_nll",
 ) -> Dict[str, Optional[torch.Tensor]]:
     transformer = _unwrap_transformer(causal_lm)
     hidden = transformer(
@@ -434,13 +598,20 @@ def forward_view_d(
 
     log_probs, intent_logits, _ = heads(first, second, whole, word_mask)
     schema_pos = batch.get("schema_intent_positions")
-    if schema_pos is not None:
+    if schema_pos is not None and hasattr(heads, "schema_intent_query"):
         names = hidden[row_idx, schema_pos].float()
         with torch.amp.autocast(device_type=hidden.device.type, enabled=False):
             intent_logits = intent_logits + F.layer_norm(names, (names.shape[-1],)) @ heads.schema_intent_query.float()
 
     loss_sum = (
-        view_d_objective(log_probs, intent_logits, labels, batch["intent_targets"])
+        view_d_objective(
+            log_probs,
+            intent_logits,
+            labels,
+            batch["intent_targets"],
+            loss_mode=loss_mode,
+            crf=getattr(heads, "crf", None),
+        )
         if labels is not None and "intent_targets" in batch
         else None
     )
@@ -582,15 +753,21 @@ def build_and_load_view_d_heads(
     schema: Dict[str, Any],
     device: torch.device,
     heads_path: Optional[Path | str] = None,
+    head_type: str = "crf",
     rank: int = 32,
-) -> ContextHeads:
-    heads = ContextHeads(
-        hidden=base_model.config.hidden_size,
-        num_types=len(schema["slot_types"]),
-        num_intents=len(schema["intents"]),
-        rank=rank,
-    )
-    heads.attach_intent_names(sorted(schema["intents"]), tokenizer, base_model.get_input_embeddings())
+) -> nn.Module:
+    hidden = base_model.config.hidden_size
+    num_types = len(schema["slot_types"])
+    num_intents = len(schema["intents"])
+    if head_type == "crf":
+        heads: nn.Module = SimpleCRFHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
+    elif head_type == "linear":
+        heads = VanillaLinearHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
+    elif head_type == "context":
+        heads = ContextHeads(hidden=hidden, num_types=num_types, num_intents=num_intents, rank=rank)
+        heads.attach_intent_names(sorted(schema["intents"]), tokenizer, base_model.get_input_embeddings())
+    else:
+        raise ValueError(f"Unknown View D head_type={head_type!r}; expected 'crf', 'linear', or 'context'")
     if heads_path is not None:
         state = torch.load(Path(heads_path), map_location="cpu", weights_only=True)
         heads.load_state_dict(state, strict=True)
@@ -600,17 +777,18 @@ def build_and_load_view_d_heads(
 @torch.inference_mode()
 def predict_view_d(
     peft_model: Any,
-    heads: ContextHeads,
+    heads: nn.Module,
     tokenizer: Any,
     schema: Dict[str, Any],
     rows: Sequence[Dict[str, Any]],
     device: torch.device,
     batch_size: int = 32,
     schema_intent_bridge: bool = True,
+    single_read: bool = False,
     allow_empty_intents: bool = False,
     adapter_name: Optional[str] = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """Run batched View D inference returning BIO Viterbi spans, intents, and token/intent log-probs."""
+    """Run batched View D inference returning BIO Viterbi spans, intents, and slot/intent scores."""
     if adapter_name is not None and hasattr(peft_model, "set_adapter"):
         peft_model.set_adapter(adapter_name)
     peft_model.eval()
@@ -619,9 +797,18 @@ def predict_view_d(
     types = sorted(schema["slot_types"])
     intents = sorted(schema["intents"])
     inputs = [{"id": r["id"], "tokens": list(r["tokens"]), "intents": [], "slots": []} for r in rows]
-    ds = TagExamples(inputs, tokenizer, schema, max_length=1024, schema_intent_bridge=schema_intent_bridge, augment=False)
+    ds = TagExamples(
+        inputs,
+        tokenizer,
+        schema,
+        max_length=1024,
+        schema_intent_bridge=schema_intent_bridge,
+        single_read=single_read,
+        augment=False,
+    )
     collate = TagCollator(tokenizer.pad_token_id)
 
+    crf_mod: Optional[ExactBIOLinearCRF] = getattr(heads, "crf", None)
     amp_enabled = device.type == "cuda"
     out: Dict[str, Dict[str, Any]] = {}
     cursor = 0
@@ -646,17 +833,20 @@ def predict_view_d(
         for j, row in enumerate(sub_rows):
             L = len(row["tokens"])
             em = emissions[j, :L]
-            tags = bio_viterbi(em, types)
+            tags = crf_mod.viterbi_decode(em, L, types) if crf_mod is not None else bio_viterbi(em, types)
             chosen = (probs[j] >= 0.5).nonzero().flatten().tolist()
             if not chosen and not allow_empty_intents and len(intents) > 0:
                 chosen = [int(probs[j].argmax().item())]
-            out[row["id"]] = {
+            rec: Dict[str, Any] = {
                 "id": row["id"],
                 "intents": sorted(intents[i] for i in chosen),
                 "slots": [[int(a), int(b), str(k)] for a, b, k in bio_spans(tags)],
                 "bio_log_probs": em.numpy(),
                 "intent_logits": logits[j].numpy(),
             }
+            if crf_mod is not None:
+                rec["is_crf"] = True
+            out[row["id"]] = rec
     return out
 
 
@@ -669,7 +859,7 @@ def train_view_d(
     device: torch.device,
     cache_dir: Optional[str] = None,
     seed: int = 42,
-    epochs: int = 1,
+    epochs: int = 2,
     max_steps: Optional[int] = None,
     lr: float = 1e-4,
     head_lr_multiplier: float = 10.0,
@@ -677,15 +867,18 @@ def train_view_d(
     lora_alpha: int = 32,
     lora_dropout: float = 0.05,
     global_batch_size: int = 48,
-    micro_batch_size: int = 6,
-    max_tokens_per_microbatch: int = 2560,
-    augment: bool = True,
+    micro_batch_size: int = 8,
+    max_tokens_per_microbatch: int = 1850,
+    head_type: str = "crf",
+    loss_mode: str = "exact_nll",
+    single_read: bool = False,
+    augment: bool = False,
     schema_intent_bridge: bool = True,
     allow_empty_intents: bool = False,
-    gradient_checkpointing: bool = True,
+    gradient_checkpointing: bool = False,
     log_every: int = 50,
 ) -> Dict[str, Any]:
-    """Train View D (LoRA-D + ContextHeads) in bfloat16 and select best epoch on Dev OA if provided."""
+    """Train View D (LoRA-D + head) in bfloat16 and select best epoch on Dev OA if provided."""
     set_seed(seed)
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -698,6 +891,7 @@ def train_view_d(
         schema,
         max_length=1024,
         schema_intent_bridge=schema_intent_bridge,
+        single_read=single_read,
         augment=augment,
     )
     collator = TagCollator(tokenizer.pad_token_id)
@@ -707,7 +901,7 @@ def train_view_d(
         cache_dir=cache_dir,
         gradient_checkpointing=gradient_checkpointing,
     )
-    heads = build_and_load_view_d_heads(base, tokenizer, schema, device=device)
+    heads = build_and_load_view_d_heads(base, tokenizer, schema, device=device, head_type=head_type)
     lora_cfg = LoraConfig(
         r=lora_r,
         lora_alpha=lora_alpha,
@@ -766,7 +960,7 @@ def train_view_d(
             for b in collated_mbs:
                 b_dev = {k: v.to(device, non_blocking=True) for k, v in b.items()}
                 with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=amp_enabled):
-                    loss = forward_view_d(peft_model, heads, b_dev)["loss_sum"] / float(total_words)
+                    loss = forward_view_d(peft_model, heads, b_dev, loss_mode=loss_mode)["loss_sum"] / float(total_words)
                 loss.backward()
                 step_loss_val += float(loss.detach().item())
                 del b_dev, loss
@@ -802,6 +996,7 @@ def train_view_d(
                 dev_rows,
                 device=device,
                 schema_intent_bridge=schema_intent_bridge,
+                single_read=single_read,
                 allow_empty_intents=allow_empty_intents,
             )
             dev_metrics = compute_slu_metrics(dev_rows, dev_preds)
@@ -828,6 +1023,9 @@ def train_view_d(
                 "lora_r": lora_r,
                 "lora_alpha": lora_alpha,
                 "global_batch_size": global_batch_size,
+                "head_type": head_type,
+                "loss_mode": loss_mode,
+                "single_read": single_read,
                 "augment": augment,
                 "augment_stats": ds.augment_stats,
                 "schema_intent_bridge": schema_intent_bridge,

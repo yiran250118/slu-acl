@@ -1,6 +1,7 @@
 """CompPoE: Complementary-Paradigm Product-of-Experts on a Single Frozen LLM."""
 
 from comppoe.constrained_decode import (
+    ExactKSourceLatticeState,
     ExactSourceLatticeProcessor,
     SourceLatticeState,
     repair_failed_predictions,
@@ -24,6 +25,7 @@ __all__ = [
     "__version__",
     "SLOTS_FIRST_SYSTEM_PROMPT",
     "AmbiguousMentionViews",
+    "ExactKSourceLatticeState",
     "ExactSourceLatticeProcessor",
     "SourceLatticeState",
     "bio_spans",

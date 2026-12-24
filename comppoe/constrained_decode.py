@@ -290,6 +290,109 @@ def _ensure_prefix_tables(tokenizer: Any) -> None:
     tokenizer._comppoe_t2 = t2
 
 
+class ExactKSourceLatticeState(SourceLatticeState):
+    """Source-lattice prefix automaton constraining View G to emit exactly K distinct intents (Oracle-K diagnostic)."""
+
+    def __init__(
+        self,
+        tokens: Sequence[str],
+        schema: Dict[str, Any],
+        exact_k: int,
+    ):
+        super().__init__(tokens, schema, allow_empty_intents=(exact_k == 0))
+        self.exact_k = int(exact_k)
+
+    def _check_intents(self, tail: bytes) -> Tuple[bool, bool]:
+        sep = b'],"intents":['
+        if len(tail) < len(sep):
+            return sep.startswith(tail), False
+        if not tail.startswith(sep):
+            return False, False
+        pos, seen, after_comma = len(sep), set(), False
+        while True:
+            rem = tail[pos:]
+            if not rem:
+                return (not after_comma or len(seen) < self.exact_k), False
+            if rem == b"]":
+                return (not after_comma and len(seen) == self.exact_k), False
+            if rem == b"]}":
+                ok = not after_comma and len(seen) == self.exact_k
+                return ok, ok
+            if rem.startswith(b"]") or len(seen) >= self.exact_k:
+                return False, False
+            avail = [lb for lb in self.intents if lb not in seen]
+            comp = next((lb for lb in avail if rem.startswith(lb)), None)
+            if comp is None:
+                return any(lb.startswith(rem) for lb in avail), False
+            seen.add(comp)
+            pos += len(comp)
+            after_comma = False
+            if pos == len(tail):
+                return True, False
+            nxt = tail[pos:pos + 1]
+            if nxt == b"]":
+                continue
+            if nxt == b",":
+                if len(seen) >= self.exact_k:
+                    return False, False
+                pos += 1
+                after_comma = True
+                continue
+            return False, False
+
+    def _allowed_intents(self, tail: bytes) -> Tuple[bool, bool, Set[int]]:
+        sep = b'],"intents":['
+        if len(tail) < len(sep):
+            return (True, False, {sep[len(tail)]}) if sep.startswith(tail) else (False, False, set())
+        if not tail.startswith(sep):
+            return False, False, set()
+        pos, seen, after_comma = len(sep), set(), False
+        while True:
+            rem = tail[pos:]
+            if not rem:
+                if after_comma and len(seen) >= self.exact_k:
+                    return False, False, set()
+                nxt: Set[int] = set()
+                if len(seen) < self.exact_k:
+                    nxt.update(lb[0] for lb in self.intents if lb not in seen)
+                if not after_comma and len(seen) == self.exact_k:
+                    nxt.add(ord("]"))
+                return bool(nxt), False, nxt
+            if rem == b"]":
+                return (True, False, {ord("}")}) if (not after_comma and len(seen) == self.exact_k) else (False, False, set())
+            if rem == b"]}":
+                ok = not after_comma and len(seen) == self.exact_k
+                return ok, ok, set()
+            if rem.startswith(b"]") or len(seen) >= self.exact_k:
+                return False, False, set()
+            avail = [lb for lb in self.intents if lb not in seen]
+            comp, nxt_i, rlen = None, set(), len(rem)
+            for lb in avail:
+                if rem.startswith(lb):
+                    comp = lb
+                    break
+                if lb.startswith(rem):
+                    nxt_i.add(lb[rlen])
+            if comp is None:
+                return bool(nxt_i), False, nxt_i
+            seen.add(comp)
+            pos += len(comp)
+            after_comma = False
+            if pos == len(tail):
+                nxt = {ord("]")} if len(seen) == self.exact_k else {ord(",")}
+                return True, False, nxt
+            nxt_b = tail[pos:pos + 1]
+            if nxt_b == b"]":
+                continue
+            if nxt_b == b",":
+                if len(seen) >= self.exact_k:
+                    return False, False, set()
+                pos += 1
+                after_comma = True
+                continue
+            return False, False, set()
+
+
 class ExactSourceLatticeProcessor(LogitsProcessor):
     """HuggingFace LogitsProcessor enforcing exact prefix membership in L(x) via top-32 + T_1/T_2."""
 

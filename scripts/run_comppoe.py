@@ -33,16 +33,23 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", type=str, default="cuda:0" if torch.cuda.is_available() else "cpu")
 
-    p.add_argument("--no-augment", action="store_true", help="Disable in-split training augmentations (unaugmented 0x)")
+    p.add_argument("--head-type", choices=["crf", "linear", "context"], default="crf",
+                   help="View D classification head: minimal linear+BIO-CRF (default), 2-layer linear, or factored context head")
+    p.add_argument("--loss-mode", choices=["exact_nll", "scaled"], default="exact_nll",
+                   help="View D objective: Exact Joint NLL (default) or legacy word-scaled BCE")
+    p.add_argument("--single-read", action="store_true", help="Single-read causal ablation for View D (no input repetition)")
+    p.add_argument("--augment", action="store_true", help="Enable optional in-split training augmentations (default: unaugmented 0x)")
+    p.add_argument("--no-augment", action="store_true", help="Keep unaugmented 0x training (default; retained for compatibility)")
     p.add_argument("--no-intent-bridge", action="store_true", help="Omit rotated Possible intents bridge in View D")
     p.add_argument("--view-g-intent-list", action="store_true", help="Append rotated Possible intents to View G prompt")
+    p.add_argument("--grad-ckpt", action="store_true", help="Enable gradient checkpointing (use on <32GB GPUs; disabled by default on A100-40GB for ~5x speedup)")
 
-    p.add_argument("--epochs-d", type=int, default=None, help="View D epochs (defaults: 1-2 MixATIS, 1 MixSNIPS, 3 NLU++)")
-    p.add_argument("--epochs-g", type=int, default=None, help="View G epochs (defaults: 1 augmented, 2 MixATIS 0x, 1 MixSNIPS 0x, 3 NLU++)")
+    p.add_argument("--epochs-d", type=int, default=None, help="View D epochs (defaults: 2 MixATIS/MixSNIPS 0x, 1 augmented, 3 NLU++)")
+    p.add_argument("--epochs-g", type=int, default=None, help="View G epochs (defaults: 2 MixATIS 0x, 1 MixSNIPS/augmented, 3 NLU++)")
     p.add_argument("--max-steps-d", type=int, default=None)
     p.add_argument("--max-steps-g", type=int, default=None)
-    p.add_argument("--micro-bs-d", type=int, default=6)
-    p.add_argument("--micro-bs-g", type=int, default=4)
+    p.add_argument("--micro-bs-d", type=int, default=8)
+    p.add_argument("--micro-bs-g", type=int, default=8)
     p.add_argument("--eval-limit", type=int, default=None, help="Optional row cap per split for quick checks")
     return p.parse_args()
 
@@ -63,8 +70,8 @@ def main() -> None:
         dev_rows = None
     else:
         train_rows, eval_splits, schema = load_benchmark_splits(args.datasets_root, args.dataset)
-        augment = not args.no_augment
-        default_ep_d = 2 if (args.dataset == "mixatis" and not augment) else 1
+        augment = bool(args.augment and not args.no_augment)
+        default_ep_d = 1 if augment else 2
         default_ep_g = 1 if augment else (2 if args.dataset == "mixatis" else 1)
         allow_empty_intents = False
         dev_rows = eval_splits["dev"][0]
@@ -94,9 +101,13 @@ def main() -> None:
             epochs=epochs_d,
             max_steps=args.max_steps_d,
             micro_batch_size=args.micro_bs_d,
+            head_type=args.head_type,
+            loss_mode=args.loss_mode,
+            single_read=args.single_read,
             augment=augment,
             schema_intent_bridge=not args.no_intent_bridge,
             allow_empty_intents=allow_empty_intents,
+            gradient_checkpointing=args.grad_ckpt,
         )
 
     if args.stage in ("all", "train-view-g"):
@@ -115,6 +126,7 @@ def main() -> None:
             augment=augment,
             include_intent_list=args.view_g_intent_list,
             allow_empty_intents=allow_empty_intents,
+            gradient_checkpointing=args.grad_ckpt,
         )
 
     if args.stage in ("all", "evaluate"):
