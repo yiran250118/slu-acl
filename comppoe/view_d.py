@@ -342,6 +342,39 @@ class VanillaLinearHeads(nn.Module):
         return emissions, self.intent_proj(pooled), None
 
 
+class FactoredCRFHeads(nn.Module):
+    """Minimal factored-energy BIO linear-chain CRF View D head (<0.25M-0.63M params):
+      - Boundary O/B/I unary potentials from [h1; h2] (Read-1 / Read-2 contrast)
+      - Shared B/I slot-type unary potentials from h2
+      - Exact BIO-constrained linear-chain CRF global normalization
+      - Independent Bernoulli multi-intent classifier from mean-pooled h2
+    """
+
+    head_type = "factored_crf"
+
+    def __init__(self, hidden: int, num_types: int, num_intents: int):
+        super().__init__()
+        self.boundary = nn.Linear(2 * hidden, 3)
+        self.slot_type = nn.Linear(hidden, num_types)
+        self.crf = ExactBIOLinearCRF(num_types)
+        self.intent_proj = nn.Linear(hidden, num_intents)
+
+    def forward(
+        self,
+        first: torch.Tensor,
+        second: torch.Tensor,
+        whole: torch.Tensor,
+        word_mask: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        del whole
+        b = self.boundary(torch.cat([first, second], dim=-1).float())
+        q = self.slot_type(second.float())
+        entity = torch.stack([b[..., 1:2] + q, b[..., 2:3] + q], dim=-1).flatten(-2)
+        emissions = torch.cat([b[..., :1], entity], dim=-1)
+        pooled = (second.float() * word_mask[..., None].float()).sum(dim=1) / word_mask.sum(dim=1, keepdim=True).clamp_min(1).float()
+        return emissions, self.intent_proj(pooled), None
+
+
 class SimpleCRFHeads(nn.Module):
     """Minimal 2-linear-layer + exact BIO linear-chain CRF View D head."""
 
@@ -759,15 +792,17 @@ def build_and_load_view_d_heads(
     hidden = base_model.config.hidden_size
     num_types = len(schema["slot_types"])
     num_intents = len(schema["intents"])
-    if head_type == "crf":
-        heads: nn.Module = SimpleCRFHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
+    if head_type == "factored_crf":
+        heads: nn.Module = FactoredCRFHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
+    elif head_type == "crf":
+        heads = SimpleCRFHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
     elif head_type == "linear":
         heads = VanillaLinearHeads(hidden=hidden, num_types=num_types, num_intents=num_intents)
     elif head_type == "context":
         heads = ContextHeads(hidden=hidden, num_types=num_types, num_intents=num_intents, rank=rank)
         heads.attach_intent_names(sorted(schema["intents"]), tokenizer, base_model.get_input_embeddings())
     else:
-        raise ValueError(f"Unknown View D head_type={head_type!r}; expected 'crf', 'linear', or 'context'")
+        raise ValueError(f"Unknown View D head_type={head_type!r}; expected 'factored_crf', 'crf', 'linear', or 'context'")
     if heads_path is not None:
         state = torch.load(Path(heads_path), map_location="cpu", weights_only=True)
         heads.load_state_dict(state, strict=True)

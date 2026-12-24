@@ -33,8 +33,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", type=str, default="cuda:0" if torch.cuda.is_available() else "cpu")
 
-    p.add_argument("--head-type", choices=["crf", "linear", "context"], default="crf",
-                   help="View D classification head: minimal linear+BIO-CRF (default), 2-layer linear, or factored context head")
+    p.add_argument("--head-type", choices=["factored_crf", "crf", "linear", "context"], default="crf",
+                   help="View D classification head: factored-energy BIO-CRF, minimal linear+BIO-CRF, 2-layer linear, or context head")
     p.add_argument("--loss-mode", choices=["exact_nll", "scaled"], default="exact_nll",
                    help="View D objective: Exact Joint NLL (default) or legacy word-scaled BCE")
     p.add_argument("--single-read", action="store_true", help="Single-read causal ablation for View D (no input repetition)")
