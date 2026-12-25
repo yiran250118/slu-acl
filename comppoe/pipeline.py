@@ -106,6 +106,7 @@ class SingleBackboneCompPoE:
         batch_size_g: int = 48,
         batch_size_poe: int = 32,
         verify_subsets: bool = True,
+        verify_mode: str = "exact_k",
     ) -> Dict[str, Any]:
         out_path = Path(output_dir) if output_dir is not None else None
         if out_path is not None:
@@ -156,6 +157,7 @@ class SingleBackboneCompPoE:
                 view_g_adapter_name="view_g",
                 crf_d=getattr(self.heads_d, "crf", None),
                 verify_subsets=verify_subsets,
+                verify_mode=verify_mode,
             )
             raw_records_by_split[split_name] = records
             repair_by_split[split_name] = repair_stats

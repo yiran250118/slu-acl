@@ -1,6 +1,8 @@
 """Disagreement-Gated Margin Product-of-Experts (CompPoE) Cross-Scoring and Fusion Diagnostics."""
 from __future__ import annotations
 
+import copy
+import json
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -150,6 +152,117 @@ def teacher_force_view_g(
     return [r for r in results if r is not None]
 
 
+@torch.inference_mode()
+def score_intent_candidates_kv(
+    model_g: Any,
+    tokenizer: Any,
+    tokens: Sequence[str],
+    slots: Sequence[Sequence[Any]],
+    cand_intent_lists: Sequence[Sequence[str]],
+    device: torch.device,
+    include_intent_list: bool = False,
+    schema_intents: Optional[Sequence[str]] = None,
+    adapter_name: Optional[str] = None,
+    micro_bs: int = 32,
+) -> List[float]:
+    """Score candidate intent lists via one shared prefix KV-cache pass."""
+    if not cand_intent_lists:
+        return []
+    if adapter_name is not None and hasattr(model_g, "set_adapter"):
+        model_g.set_adapter(adapter_name)
+    model_g.eval()
+    base = model_g.get_base_model() if hasattr(model_g, "get_base_model") else model_g
+
+    intent_list = sorted(schema_intents) if (include_intent_list and schema_intents is not None) else None
+    prompt_str = format_slots_first_prompt(tokenizer, tokens, intent_list=intent_list)
+    slots_prefix = factorized_slots_first_target({"tokens": list(tokens), "slots": list(slots), "intents": []})[:-2]
+    prefix_str = prompt_str + slots_prefix
+    eos, pad_id = tokenizer.eos_token, tokenizer.pad_token_id
+
+    seqs = [
+        tokenizer.encode(
+            prefix_str + json.dumps(list(clist), ensure_ascii=False, separators=(",", ":"))[1:] + "}" + eos,
+            add_special_tokens=False,
+        )
+        for clist in cand_intent_lists
+    ]
+    min_len = min(len(s) for s in seqs)
+    lcp = 0
+    while lcp < min_len - 1 and all(s[lcp] == seqs[0][lcp] for s in seqs[1:]):
+        lcp += 1
+    pref_len = max(1, lcp - 1)
+    pref_ids = torch.tensor([seqs[0][:pref_len]], dtype=torch.long, device=device)
+    amp_enabled = device.type == "cuda"
+    with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=amp_enabled):
+        base_kv = base.model(input_ids=pref_ids, use_cache=True).past_key_values
+    del pref_ids
+
+    sufs = [s[pref_len:] for s in seqs]
+    scores: List[float] = []
+    for s0 in range(0, len(sufs), micro_bs):
+        chunk = sufs[s0:s0 + micro_bs]
+        bsz = len(chunk)
+        max_suf = max(len(x) for x in chunk)
+        in_ids = torch.full((bsz, max_suf), pad_id, dtype=torch.long, device=device)
+        attn = torch.zeros((bsz, pref_len + max_suf), dtype=torch.long, device=device)
+        attn[:, :pref_len] = 1
+        for bi, x in enumerate(chunk):
+            in_ids[bi, :len(x)] = torch.tensor(x, dtype=torch.long, device=device)
+            attn[bi, pref_len:pref_len + len(x)] = 1
+        kv = copy.deepcopy(base_kv)
+        kv.batch_repeat_interleave(bsz)
+        with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=amp_enabled):
+            hidden = base.model(
+                input_ids=in_ids, attention_mask=attn, past_key_values=kv, use_cache=False
+            ).last_hidden_state
+        for bi, x in enumerate(chunk):
+            L = len(x)
+            logits = base.lm_head(hidden[bi, :L - 1, :]).float()
+            scores.append(float(-F.cross_entropy(logits, in_ids[bi, 1:L], reduction="sum").item()))
+        del hidden, kv, in_ids, attn
+    del base_kv
+    return scores
+
+
+@torch.inference_mode()
+def verify_subset_prefix_fixed(
+    model_g: Any,
+    tokenizer: Any,
+    tokens: Sequence[str],
+    slots: Sequence[Sequence[Any]],
+    init_intents: Sequence[str],
+    exact_k: int,
+    schema: Dict[str, Any],
+    device: torch.device,
+    include_intent_list: bool = False,
+    adapter_name: Optional[str] = None,
+    canonical_sort: bool = False,
+) -> List[str]:
+    """Blind prefix-fixed exact-label consensus verification via shared KV-cache."""
+    schema_intents = sorted(schema["intents"])
+    cur = list(init_intents)
+    for _ in range(max(0, int(exact_k) - len(cur))):
+        cur_set = set(cur)
+        cands = [c for c in schema_intents if c not in cur_set]
+        if not cands:
+            break
+        cand_lists = [sorted(cur_set | {c}) if canonical_sort else (cur + [c]) for c in cands]
+        lps = score_intent_candidates_kv(
+            model_g,
+            tokenizer,
+            tokens,
+            slots,
+            cand_lists,
+            device=device,
+            include_intent_list=include_intent_list,
+            schema_intents=schema_intents,
+            adapter_name=adapter_name,
+        )
+        best_c = cands[int(np.argmax(lps))]
+        cur = sorted(cur_set | {best_c}) if canonical_sort else (cur + [best_c])
+    return sorted(set(cur))
+
+
 # ---------------------------------------------------------------------------
 # Cross-Scoring Record Builder, Dev Temperature Calibration, & McNemar Audit
 # ---------------------------------------------------------------------------
@@ -168,6 +281,7 @@ def build_cross_score_records(
     view_g_adapter_name: Optional[str] = None,
     crf_d: Optional[Any] = None,
     verify_subsets: bool = True,
+    verify_mode: str = "exact_k",
 ) -> List[Dict[str, Any]]:
     """Run the Disagreement Gate, cross-score disputes, and run CompPoE-Verify on I_G ⊂neq I_D."""
     slot_types = sorted(schema["slot_types"])
@@ -199,17 +313,31 @@ def build_cross_score_records(
         g_verified: Optional[List[str]] = None
         verify_consensus = False
         if verify_subsets and is_strict_subset:
-            g_verified = decode_exact_k_intents(
-                model_g,
-                tokenizer_g,
-                words,
-                g_slots,
-                exact_k=len(d_intents),
-                schema=schema,
-                device=device,
-                intent_list=intent_list_g,
-                adapter_name=view_g_adapter_name,
-            )
+            if verify_mode == "prefix_kv":
+                g_verified = verify_subset_prefix_fixed(
+                    model_g,
+                    tokenizer_g,
+                    words,
+                    g_slots,
+                    init_intents=g_intents,
+                    exact_k=len(d_intents),
+                    schema=schema,
+                    device=device,
+                    include_intent_list=include_intent_list,
+                    adapter_name=view_g_adapter_name,
+                )
+            else:
+                g_verified = decode_exact_k_intents(
+                    model_g,
+                    tokenizer_g,
+                    words,
+                    g_slots,
+                    exact_k=len(d_intents),
+                    schema=schema,
+                    device=device,
+                    intent_list=intent_list_g,
+                    adapter_name=view_g_adapter_name,
+                )
             verify_consensus = g_verified is not None and g_verified == d_intents
 
         rec: Dict[str, Any] = {

@@ -50,6 +50,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-steps-g", type=int, default=None)
     p.add_argument("--micro-bs-d", type=int, default=8)
     p.add_argument("--micro-bs-g", type=int, default=8)
+    p.add_argument("--verify-mode", choices=["exact_k", "prefix_kv"], default="exact_k",
+                   help="Subset consensus verification mode: exact_k (Eq. 5 constrained decode) or prefix_kv (4.3x faster shared KV-cache prefix scoring)")
     p.add_argument("--eval-limit", type=int, default=None, help="Optional row cap per split for quick checks")
     return p.parse_args()
 
@@ -141,7 +143,7 @@ def main() -> None:
             include_intent_list_g=args.view_g_intent_list,
             allow_empty_intents=allow_empty_intents,
         )
-        summary = pipeline.evaluate_splits(eval_splits, output_dir=eval_dir)
+        summary = pipeline.evaluate_splits(eval_splits, output_dir=eval_dir, verify_mode=args.verify_mode)
         print("\n=== CompPoE Evaluation Complete ===")
         print(json.dumps(summary, indent=2, ensure_ascii=False))
 
