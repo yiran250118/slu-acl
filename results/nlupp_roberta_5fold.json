@@ -1,0 +1,84 @@
+{
+  "baseline": "RoBERTa-base (125M, Joint BIO+BCE)",
+  "epochs": 25,
+  "lr": 5e-05,
+  "head_lr": 0.0005,
+  "batch_size": 32,
+  "minutes": 7.81,
+  "oof_pooled": {
+    "n": 3077,
+    "OA": 69.97,
+    "SF1": 83.95,
+    "IA": 78.13,
+    "IF1": 92.45,
+    "Multi_n": 2011,
+    "Multi_OA": 65.79,
+    "Empty_n": 361,
+    "Empty_IA": 91.69,
+    "Empty_OA": 70.64
+  },
+  "fold_oa_mean": 69.97,
+  "fold_oa_sd": 2.47,
+  "folds": {
+    "fold0": {
+      "n": 611,
+      "OA": 68.58,
+      "SF1": 81.32,
+      "IA": 77.09,
+      "IF1": 92.27,
+      "Multi_n": 400,
+      "Multi_OA": 65.0,
+      "Empty_n": 79,
+      "Empty_IA": 87.34,
+      "Empty_OA": 67.09
+    },
+    "fold1": {
+      "n": 618,
+      "OA": 72.01,
+      "SF1": 89.03,
+      "IA": 77.51,
+      "IF1": 92.12,
+      "Multi_n": 404,
+      "Multi_OA": 66.83,
+      "Empty_n": 77,
+      "Empty_IA": 90.91,
+      "Empty_OA": 75.32
+    },
+    "fold2": {
+      "n": 618,
+      "OA": 66.5,
+      "SF1": 80.61,
+      "IA": 77.35,
+      "IF1": 92.3,
+      "Multi_n": 401,
+      "Multi_OA": 62.84,
+      "Empty_n": 67,
+      "Empty_IA": 94.03,
+      "Empty_OA": 56.72
+    },
+    "fold3": {
+      "n": 617,
+      "OA": 72.45,
+      "SF1": 85.75,
+      "IA": 79.58,
+      "IF1": 92.9,
+      "Multi_n": 406,
+      "Multi_OA": 67.49,
+      "Empty_n": 66,
+      "Empty_IA": 96.97,
+      "Empty_OA": 83.33
+    },
+    "fold4": {
+      "n": 613,
+      "OA": 70.31,
+      "SF1": 82.95,
+      "IA": 79.12,
+      "IF1": 92.65,
+      "Multi_n": 400,
+      "Multi_OA": 66.75,
+      "Empty_n": 72,
+      "Empty_IA": 90.28,
+      "Empty_OA": 70.83
+    }
+  }
+}

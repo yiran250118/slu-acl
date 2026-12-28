@@ -1,129 +1,85 @@
-# CompPoE: Complementary-Paradigm Product-of-Experts on a Single Frozen LLM for Compositional Multi-Intent SLU
+# CompPoE: Complementary Output Factorizations on a Single Frozen LLM for Joint Multi-Intent Spoken Language Understanding
 
-Official PyTorch implementation of **CompPoE** (*Complementary-Paradigm Product-of-Experts on a Single Frozen LLM for Compositional Multi-Intent SLU*).
+Official PyTorch implementation, sealed **ACL 2026 (Machine Learning for NLP)** manuscript, and saved evaluation summaries for **CompPoE** (*Complementary Output Factorizations on a Single Frozen LLM for Joint Multi-Intent Spoken Language Understanding*).
 
 ## Overview
 
-Multi-intent Spoken Language Understanding (SLU) jointly detects an utterance's active intent set $I \subseteq \mathcal{I}$ and word-level BIO slot tags $S = (t_1, \dots, t_N) \in \mathcal{S}^N$. Rather than training two separate backbones or a single shared multi-task adapter, **CompPoE** freezes a single decoder-only LLM (`meta-llama/Llama-3.1-8B-Instruct` or `Qwen/Qwen2.5-7B-Instruct`) in `bfloat16` and attaches two isolated rank-16 LoRA adapters (`1.04%` trainable parameters combined):
+When pretrained weights and LoRA parameter budgets are held fixed on a single frozen 7B–8B LLM (`17.9 GiB` inference memory), pairing two isolated rank-16 output factorizations yields substantial error diversity ($\kappa = 0.45$–$0.66$) without the generative degradation observed in shared adapters:
 
-1. **View D (`comppoe/view_d.py`) — Two-Read Echo Parallel Tagger (`LoRA-D` + `<1M` Head):**
-   Preserves causal masking via two-read input presentation, pairing a minimal 2-linear-layer + exact BIO linear-chain CRF head (`--head-type crf`, default) or pure 2-linear head (`--head-type linear`) trained with **Exact Joint Negative Log-Likelihood** ($\mathcal{L}_D = -\ell_D(S^\star\mid x) - \ell_D(I^\star\mid x)$, zero augmentation). An optional context-factorized head (`--head-type context`) is also included for reproducing open-domain multi-word span experiments.
-2. **View G (`comppoe/view_g.py`, `comppoe/constrained_decode.py`) — Slots-First Constrained JSON Parser (`LoRA-G`):**
-   Generates canonical left-to-right `{"slots": [[text, occ, entity, role], ...], "intents": [...]}` frames using **two-step lazy byte-level prefix-constrained decoding** (`ExactSourceLatticeProcessor` with pre-indexed 1-byte $T_1$ and 2-byte $T_2$ token tables, plus `ExactKSourceLatticeState` for Oracle-$K$ diagnostics), guaranteeing `100%` valid spans and a 1-to-1 bijection between canonical slot JSON and legal BIO sequences at `<1%` latency overhead.
-3. **Cross-Paradigm Verification & Disagreement-Gated Margin PoE (`comppoe/poe_fusion.py`, `comppoe/pipeline.py`):**
-   Exits at zero extra cost whenever both views agree ($u_D = u_G$). On strict subset disputes ($I_G \subsetneq I_D$, the structural signature of autoregressive premature stopping), blind subset consensus verification runs either constrained exact-$|I_D|$ decoding (`--verify-mode exact_k`, default) or $4.3$--$4.6\times$ faster shared-prefix KV-cached exact-label scoring (`--verify-mode prefix_kv`), accepting $I_D$ iff both independent factorizations reach exact set consensus. On all remaining disagreements, each view cross-scores the competing candidate in the shared bijective space and equal-weight within-view margin Product-of-Experts selects $\hat{u}$:
-   $$\hat{u} = u_D \iff \underbrace{\ell_D(u_D \mid x) - \ell_D(u_G \mid x)}_{\Delta_D} > \underbrace{\ell_G(u_G \mid x) - \ell_G(u_D \mid x)}_{\Delta_G}.$$
+1. **View D (`comppoe/view_d.py`) — Two-Read Echo BIO-CRF Tagger (`LoRA-D`, `r=16`):**
+   Recovers bidirectional context via Two-Read Echo repetition without unmasking pretrained causal attention, pairing linear intent logits (independent Bernoulli) and a BIO-masked linear-chain CRF trained under **Exact Joint Negative Log-Likelihood** (zero augmentation).
+2. **View G (`comppoe/view_g.py`, `comppoe/constrained_decode.py`) — Slots-First Lazy-Constrained JSON Parser (`LoRA-G`, `r=16`):**
+   Generates canonical left-to-right `{"slots": [[text, occ, entity, role], ...], "intents": [...]}` outputs with fast batched greedy decoding, invoking a byte-level prefix automaton (`ExactSourceLatticeProcessor`) only on malformed outputs (1.2% MixSNIPS, 2.9% NLU++, 9.7–11.0% MixATIS) to guarantee a 1-to-1 bijection between canonical slot serializations and legal BIO sequences.
+3. **Disagreement-Gated Margin PoE & Optional Blind Subset Verification (`comppoe/poe_fusion.py`, `comppoe/pipeline.py`):**
+   - Exits at zero extra cost on agreements ($u_D = u_G$).
+   - On disagreements, parameter-free equal-weight **Margin PoE** selects $u_D \iff \Delta_D > \Delta_G$.
+   - **Proposition 1:** Candidate-normalized linear pooling is *mathematically identical* to equal-weight Margin PoE (`0.00%` discrepancy), whereas unnormalized linear pooling matches confidence-based selection under an explicit margin-separation bound (`587/587 = 100.0%` when satisfied; `669/672 = 99.6%` across sharp-margin $\Delta{\ge}4$ disputes; `94–100%` across all Llama disputes).
+   - Under phrasing shift, optional blind exact-$|I_D|$ consensus verification (or `4.3–4.6×` faster `Prefix-KV`) recovers premature-stopping omissions while minimizing worst-case shift regret (`0.39 pp`) over evaluated fixed policies.
 
----
+## Headline Results (Unified BIO-CRF, Zero Augmentation)
+
+| Benchmark | Backbone | View D | View G | Margin PoE (w/o Ver.) | CompPoE (Full) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **NLU++ 5-Fold CV** ($n{=}3{,}077$, OA) | Llama-3.1-8B | 65.06 | 69.87 | **72.60** (+2.73) | 72.18 |
+| **NLU++ 5-Fold CV** ($n{=}3{,}077$, OA) | Qwen2.5-7B | 65.49 | 68.70 | **71.37** (+2.67) | 71.21 |
+| **MixSNIPS Test** ($n{=}2{,}199$, OA) | Llama-3.1-8B | 82.99 | 84.04 | **86.49** (+2.45) | 86.31 |
+| **MixSNIPS Test** ($n{=}2{,}199$, OA) | Qwen2.5-7B | 83.77 | 83.67 | **86.72** (+2.95) | 86.54 |
+| **BlendSNIPS ZO** ($n{=}1{,}796$, IA) | Llama / Qwen | 89.09 / 90.81 | 89.81 / 89.70 | 91.98 / 92.59 | **92.65 / 93.71** |
+| **BlendATIS $K{=}3$** ($n{=}185$, IA) | Llama / Qwen | 68.11 / **69.73** | 53.51 / 52.43 | 58.38 / 61.08 | **72.43** / 67.03 |
 
 ## Repository Structure
 
 ```text
 .
 ├── comppoe/
-│   ├── __init__.py
-│   ├── data.py                 # Benchmark loaders, Slots-First JSON <-> BIO bijection, augmentations, metrics
-│   ├── view_d.py               # Two-Read Echo Parallel Tagger (LoRA-D, ContextHeads, BIO Viterbi, trainer)
-│   ├── view_g.py               # Slots-First JSON Parser (LoRA-G, sparse LM-head SFT trainer, batched generator)
-│   ├── constrained_decode.py   # Two-step lazy byte-level prefix-constrained source-lattice decoder (T1, T2)
-│   ├── poe_fusion.py           # Disagreement-Gated Margin PoE cross-scoring, fusion baselines, McNemar tests
-│   └── pipeline.py             # Single-frozen-LLM dual-adapter inference & multi-split evaluation engine
-├── datasets/
-│   ├── MixATIS_clean/          # Standard MixATIS train / dev / test splits (.json.gz)
-│   ├── MixSNIPS_clean/         # Standard MixSNIPS train / dev / test splits (.json.gz)
-│   ├── blind_data/             # Unseen 2-Clause holdouts & BlendX OOD splits (.jsonl)
-│   └── NLUpp/                  # Natural multi-intent NLU++ (Banking + Hotels, 20 official folds -> 5-fold CV)
+│   ├── data.py                         # Loaders, canonical Slots-First JSON <-> BIO bijection, metrics
+│   ├── view_d.py                       # Two-Read Echo BIO-CRF tagger & Exact Joint NLL trainer
+│   ├── view_g.py                       # Slots-First JSON parser & sparse LM-head trainer
+│   ├── constrained_decode.py           # Lazy byte-level prefix automaton (T1/T2 tables)
+│   ├── poe_fusion.py                   # Margin PoE, Linear Pooling, Self-Conf, Dev-Cal, McNemar
+│   └── pipeline.py                     # Single-frozen-LLM dual-adapter inference engine
+├── datasets/                           # MixATIS, MixSNIPS, NLU++, Unseen 2-Clause, BlendX
 ├── scripts/
-│   ├── run_comppoe.py          # Unified CLI for training View D, View G, and evaluating CompPoE
-│   └── verify_end_to_end.py    # End-to-end GPU verification across all datasets and core modules
+│   ├── run_comppoe.py                  # Unified train & evaluate CLI
+│   ├── verify_end_to_end.py            # Fast single-GPU end-to-end verification
+│   └── analyze_comppoe_mechanisms.py   # Zero-GPU Prop. 1 & error-gain decomposition verifier
+├── results/                            # Saved BIO-CRF evaluation summaries & Prop. 1 audit JSON
+├── paper/
+│   ├── main.tex / appendix.tex / references.bib
+│   ├── acl.sty / acl_natbib.bst / build.py
+│   ├── acl-draft.pdf                   # Compiled 15-page PDF (8 main + Lim/Eth/Refs/App.)
+│   ├── acl-draft-overleaf.zip          # Self-contained Overleaf upload package
+│   └── figures/                        # Vector PDFs + figure generation scripts
 └── requirements.txt
 ```
 
----
-
-## Installation
-
-Requires Python 3.10+ and a CUDA GPU supporting `bfloat16` (e.g., `NVIDIA A100-40GB`):
+## Installation & Quick Reproduction
 
 ```bash
 pip install -r requirements.txt
-```
 
----
+# 1. Verify exact error-gain decomposition and Proposition 1 saturation audit (CPU-only)
+python scripts/analyze_comppoe_mechanisms.py
 
-## Quick Verification (Single GPU)
+# 2. Rebuild ACL PDF & Overleaf ZIP (enforces <= 8 main pages, 0 overfull hboxes)
+cd paper && python build.py --offline
 
-To verify dataset integrity, 1-to-1 JSON-to-BIO bijection across all four benchmark regimes, View D training, View G training, byte-level prefix-constrained decoding, and single-backbone dual-adapter Margin PoE fusion end-to-end in ~2 minutes:
-
-```bash
-python scripts/verify_end_to_end.py \
-  --model Qwen/Qwen2.5-7B-Instruct \
-  --output-dir outputs/e2e_verify
-```
-
----
-
-## Training and Evaluation
-
-### 1. Standard & Compositional OOD Benchmarks (`MixATIS` / `MixSNIPS`)
-
-`scripts/run_comppoe.py` trains `LoRA-D` (View D) and `LoRA-G` (View G) and automatically evaluates single-backbone **CompPoE** across official **Dev**, **Test**, **Unseen 2-Clause**, and **BlendX OOD** (including Zero-Overlap and $K$-intent breakdowns):
-
-```bash
-# MixATIS (Default: Unaugmented 0x, Minimal Linear+CRF + Exact Joint NLL)
+# 3. Train & evaluate CompPoE (single bfloat16 GPU, e.g. A100-40GB; pass --grad-ckpt for 24GB)
 python scripts/run_comppoe.py \
-  --dataset mixatis \
+  --dataset mixsnips \
   --model meta-llama/Llama-3.1-8B-Instruct \
   --head-type crf \
   --seed 42 \
-  --output-dir outputs/mixatis_llama_0x_crf_s42
+  --output-dir outputs/mixsnips_llama_crf_s42
 
-# MixSNIPS (Default: Unaugmented 0x, Minimal Linear+CRF or 2-Layer Linear)
-python scripts/run_comppoe.py \
-  --dataset mixsnips \
-  --model meta-llama/Llama-3.1-8B-Instruct \
-  --head-type linear \
-  --seed 42 \
-  --output-dir outputs/mixsnips_llama_0x_linear_s42
-
-# MixSNIPS (Optional In-Split Augmented Training with Context-Factorized Head)
-python scripts/run_comppoe.py \
-  --dataset mixsnips \
-  --model meta-llama/Llama-3.1-8B-Instruct \
-  --head-type context \
-  --loss-mode scaled \
-  --augment \
-  --seed 42 \
-  --output-dir outputs/mixsnips_llama_ctx_aug_s42
-```
-
-> **Memory & Speed Note:** On `NVIDIA A100-40GB`, gradient checkpointing is disabled by default (`~28–31 GiB` peak training VRAM, `~5×` faster). Pass `--grad-ckpt` on smaller GPUs (`24 GiB`).
-
-### 2. Natural Multi-Intent Dialogue (`NLU++` 5-Fold Cross-Validation)
-
-```bash
+# 4. NLU++ 5-fold cross-validation
 for FOLD in 0 1 2 3 4; do
   python scripts/run_comppoe.py \
     --dataset nlupp \
     --nlupp-fold ${FOLD} \
     --model meta-llama/Llama-3.1-8B-Instruct \
+    --head-type crf \
     --seed 42 \
     --output-dir outputs/nlupp_llama_fold${FOLD}
 done
 ```
-
-### 3. Standalone Evaluation from Saved Adapters
-
-Both adapters load simultaneously onto a single frozen `bfloat16` LLM (`~17.9 GiB` peak VRAM on `Llama-3.1-8B`):
-
-```bash
-python scripts/run_comppoe.py \
-  --stage evaluate \
-  --dataset mixsnips \
-  --model meta-llama/Llama-3.1-8B-Instruct \
-  --view-d-dir outputs/mixsnips_llama_s42/view_d \
-  --view-g-dir outputs/mixsnips_llama_s42/view_g \
-  --output-dir outputs/mixsnips_llama_s42
-```
-
-Evaluation writes per-utterance cross-view scores (`<split>_cross_scores.json`) and complete metrics, fusion rule comparisons (`ViewD`, `ViewG`, `RerankG`, `SelfConf`, `LinearMoE`, `DevCalPoE`, `CompPoE`, `CompPoE_Verify`), verification diagnostics, $\lambda$-sensitivity sweeps, Cohen's $\kappa$, and exact two-sided McNemar $p$-values (`comppoe_summary.json`).

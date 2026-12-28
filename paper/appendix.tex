@@ -1,0 +1,218 @@
+\section{Implementation, Benchmarks, and Runtime Profile}
+\label{app:impl}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.94}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{\texttt{A100-40GB} Profile (\texttt{Llama-3.1-8B})} & \textbf{Measured} \\
+\midrule
+Peak infer.\ / train.\ VRAM ($2{\times}r{=}16$) & 17.9 / 28.4--31.2\,GiB \\
+Batched View~D / G (batch 16/32) & 16.6 / 275.9\,ms/utt \\
+Batched PoE ($0$\,ms on agreement) & 39.2\,ms/utt amort. \\
+Single-utterance online: View~D / View~G & 90.0\,ms / 4.32\,s/utt \\
+JSON fallback (mask / total) & 0.74\,ms/step / 6.29\,s/fail \\
+Eq.~\eqref{eq:verify} Verify (trigger / ID amort.) & 1.01\,s / +10--13\,ms \\
+\textbf{Prefix-KV Verify} (SNIPS / ATIS) & \textbf{217.8 / 234.0\,ms} \\
+\ \ Amort.\ SNIPS / ATIS / BlendATIS & \textbf{+2.2 / +3.0 / +23.6\,ms} \\
+End-to-end batched SNIPS / ATIS & \textbf{0.39 / 1.04\,s/utt} \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Single-GPU memory and runtime profile (\texttt{1$\times$ A100-40GB}, \texttt{bfloat16}, SDPA).} Shared-prefix KV-cached verification cuts per-trigger latency $4.3$--$4.6{\times}$ vs.\ Eq.~\eqref{eq:verify} while peak inference memory (17.9\,GiB) fits on a single 24\,GB GPU.}
+\label{tab:app-systems}
+\end{table}
+
+\paragraph{Unified LoRA and BIO-CRF Training Setup.}
+All models freeze the base LLM (\texttt{Llama-3.1-8B-Instruct} or \texttt{Qwen2.5-7B-Instruct}) in \texttt{bfloat16} and attach rank-$16$ ($\alpha{=}32$, dropout $0.05$) LoRA adapters across all seven attention and MLP projections ($83.9$M combined on Llama, $80.7$M on Qwen2.5). View~D trains with AdamW (peak LR $1\times 10^{-4}$, $10{\times}$ head LR, cosine schedule, 5\% warmup, batch size 48) for 2 epochs on MixATIS/MixSNIPS and 5 epochs on \textsc{NLU++} under Exact Joint NLL. Its BIO-CRF head totals 703K parameters on MixATIS (618K on Qwen2.5), 359K on MixSNIPS, and 399K on \textsc{NLU++}. View~G trains with teacher-forced cross-entropy (LR $2\times 10^{-4}$, batch size 32) for 2 epochs on MixATIS, 1 epoch on MixSNIPS, and 4 epochs on \textsc{NLU++}. On \textsc{NLU++}, \texttt{RoBERTa-base} (125M) trains for 25 epochs (BIO+BCE), and capacity-matched \texttt{ECLM-8B} ($r{=}32$, 83.9M) follows \citet{yin-etal-2025-eclm}.
+
+\paragraph{Benchmark Split Construction and \textsc{NLU++} Alignment.}
+\emph{Unseen Two-Clause Holdouts} filter single-intent JointBERT test splits \citep{chen-2019-jointbert} to remove any clause appearing in Mix Train/Dev and deterministically pair distinct-intent clauses with \texttt{"and"} ($n{=}210$ ATIS, $333$ SNIPS). On \emph{BlendX v1.0} \citep{yoon-etal-2024-blendx}, Zero-Overlap excludes utterances in normalized Mix Train $\cup$ Dev $\cup$ Test (BlendATIS: 793 ZO, of which 685 are in-vocabulary---500 $K{=}2$ and 185 $K{=}3$---and 108 contain OOV \texttt{atis\_day\_name}; BlendSNIPS: 1,796 ZO---1,222 $K{=}2$ and 574 $K{=}3$). On \emph{\textsc{NLU++}} \citep{casanueva-etal-2022-nlu}, converting raw character-level Banking and Hotels spans into punctuation-separated word-level BIO sequences yields $n{=}3{,}077$ cleanly aligned turns (3 turns from the raw 3,080 release have empty/unalignable span offsets and are omitted), grouped into five disjoint test partitions of the official 20 folds (0--3, 4--7, 8--11, 12--15, 16--19) without dev selection.
+
+\paragraph{Lazy Byte-Level Prefix Automaton and Prompt Templates.}
+We index token UTF-8 bytes into 1-byte and 2-byte prefix tables to enforce exact word-boundary substrings, 1-based left-to-right occurrence counts (disambiguating repeated substrings), strictly non-overlapping spans, valid schema labels, and guaranteed finite termination within the utterance token budget only when unconstrained greedy decoding fails ($>99\%$ of masked steps run in $<0.1$\,ms). Because every legal word-level BIO sequence maps uniquely to sorted non-overlapping \texttt{[text, occ, entity, role]} tuples and vice versa, the automaton establishes a 1-to-1 bijection between canonical \emph{slot} serializations and legal BIO sequences on fixed word tokenizations (independently of the intent list). View~G uses the chat template with user message \texttt{"Utterance: \{x\}"} and verbatim system prompt: \emph{``Identify every intent and slot using the dataset's label names. Return only a JSON object with keys slots and intents, in that order. intents is a list of distinct intent labels. slots is a list of [text,occurrence,entity,role] records in left-to-right source order. Copy text exactly from the utterance. occurrence is the ONE-BASED index of that exact contiguous word sequence, counting all occurrences from left to right including unlabeled ones. Use 1 for unique text. No duplicate or overlapping slots. No explanations. entity is the final component of the slot label; role is its preceding prefix, without the final dot. Use an empty string for a label with no prefix. Only use entity and role pairs from the dataset labels.''} View~D formats input as \texttt{"Read the utterance and identify its intents and word-level slots.\textbackslash nUtterance: \{x\}\textbackslash nPossible intents: \{rotated\_intents\}\textbackslash nRead the same utterance again:\textbackslash n\{x\}"}, rotating intents by $\mathrm{SHA256}(x) \bmod |\mathcal{I}|$ (omitted in the prompt-symmetric \texttt{Without Intent Inventory} control in Table~\ref{tab:app-arch-ablation}). \paragraph{Evaluation Protocols, Cross-Scoring Scope, and Cross-Table Notes.}
+View~G cross-scoring sums unconstrained teacher-forced token log-probabilities over the complete canonical JSON span or intent segment (including structural delimiters and closing bracket/EOS, with no length normalization, using identical unconstrained logits for both candidates; exact ties break deterministically to View~G). \texttt{Dev-Cal} fits a scalar weight pair $(\alpha_S, \alpha_I)$ over $\{0.1, 0.25, 0.5, 1.0, 2.0, 4.0\}$ maximizing Dev OA on $\ell_D + \alpha \ell_G$. During Eq.~\eqref{eq:verify} exact-$|I_D|$ verification, View~G fixes the prefix through \texttt{"slots": $S_G$, "intents": [} and decodes under the intent-array prefix automaton enforcing valid schema labels, no duplicate labels, suppression of \texttt{]} until $|I_D|$ distinct intents are emitted, and mandatory closing at $|I_D|$. All primary tables (Tables~\ref{tab:nlupp}--\ref{tab:ood}, \ref{tab:app-ver-ablation}--\ref{tab:app-mcnemar}) evaluate identical prediction sets per benchmark. Table~\ref{tab:mech} compares all five reconciliation rules on one paired \texttt{Llama-3.1-8B} BIO-CRF reconciliation archive (differing by 1--3 tie-break turns from Tables~\ref{tab:main}--\ref{tab:ood} on MixSNIPS, BlendSNIPS, and MixATIS/BlendATIS linear pooling; \textsc{NLU++} has no separate dev split for \texttt{Dev-Cal}). Table~\ref{tab:controls}b trains all four \textsc{NLU++} Fold~0 capacity controls independently under one matched-seed protocol (accounting for a 3-turn offset vs.\ Table~\ref{tab:app-nlupp-folds}). All training, lazy-automaton, and evaluation scripts are released alongside the paper.
+
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{4.8pt}
+\begin{tabular}{@{}l cccc@{}}
+\toprule
+\textbf{MixATIS Architecture Ablation (\texttt{Llama-3.1-8B})} & \textbf{Dev OA} & \textbf{Test OA} & \textbf{Unseen OA} & \textbf{BlendATIS IV IA} \\
+\midrule
+Single-Read Causal (\texttt{Lin.\ BIO}, no CRF) & 61.26 & 45.89 & 55.24 & 78.69 \\
+\textbf{Two-Read Echo} (\texttt{Lin.\ BIO}, no CRF) & \textbf{82.48} & \textbf{49.64} & \textbf{64.29} & \textbf{80.88} \\
+\midrule
+Without Intent Inventory: View~D (\texttt{BIO-CRF}) & 79.18 & 48.55 & 63.81 & 81.17 \\
+\textbf{Without Intent Inventory: CompPoE Full} (\texttt{BIO-CRF}) & \textbf{89.59} & \textbf{60.14} & \textbf{70.00} & \textbf{83.50} \\
+\midrule
+View~G Intents-First (21/195 repairs: Unseen / BlendATIS) & \textbf{86.96} & \textbf{60.39} & 65.71 & 70.51 \\
+\textbf{View~G Slots-First} (7/165 repairs: Unseen / BlendATIS) & 84.45 & 59.54 & \textbf{70.95} & \textbf{72.70} \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{MixATIS architectural and prompt-symmetry ablations (\texttt{Llama-3.1-8B}).} \texttt{Lin.\ BIO} uses a linear token head without CRF; \texttt{BIO-CRF} uses the unified BIO-masked CRF head with exact joint NLL; \texttt{BlendATIS IV} = in-vocabulary BlendATIS intent accuracy ($n{=}685$). Repair counts report lazy-automaton triggers on Unseen ($n{=}210$) / BlendATIS ($n{=}1{,}125$).}
+\label{tab:app-arch-ablation}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.90}
+\setlength{\tabcolsep}{3.6pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c cc cc c@{}}
+\toprule
+\textbf{Benchmark / Split} & \textbf{Comp.} & \textbf{Disputes} & \textbf{All Agree} & \textbf{Sharp ($\Delta{\ge}4$)} & \textbf{Sharp Agree} & \textbf{Bound Met} & \textbf{Bound Agree} \\
+\midrule
+MixSNIPS Dev (Llama) & Int.\ / Slot & 33 / 300 & 100.0\% / 95.3\% & 9 / 77 & 100.0\% / 100.0\% & 6 / 73 & 100.0\% / 100.0\% \\
+MixSNIPS Test (Llama) & Int.\ / Slot & 74 / 285 & 100.0\% / 94.0\% & 18 / 71 & 100.0\% / 100.0\% & 15 / 68 & 100.0\% / 100.0\% \\
+BlendSNIPS OOD (Llama) & Intent & 178 & 98.9\% & 65 & 100.0\% & 36 & 100.0\% \\
+MixATIS Dev (Llama) & Int.\ / Slot & 41 / 103 & 95.1\% / 99.0\% & 22 / 61 & 100.0\% / 98.4\% & 19 / 58 & 100.0\% / 100.0\% \\
+MixATIS Test (Llama) & Int.\ / Slot & 161 / 201 & 98.8\% / 99.0\% & 121 / 129 & 100.0\% / 99.2\% & 112 / 114 & 100.0\% / 100.0\% \\
+BlendATIS OOD (Llama) & Intent & 143 & 98.6\% & 56 & 100.0\% & 46 & 100.0\% \\
+\textsc{NLU++} Fold~0 (Llama) & Int.\ / Slot & 122 / 33 & 95.9\% / 97.0\% & 19 / 8 & 94.7\% / 100.0\% & 16 / 8 & 100.0\% / 100.0\% \\
+\textsc{NLU++} Fold~0 (Qwen2.5) & Int.\ / Slot & 110 / 37 & 90.9\% / 89.2\% & 9 / 7 & 100.0\% / 100.0\% & 9 / 7 & 100.0\% / 100.0\% \\
+\midrule
+\textbf{Pooled (14 Dispute Sets)} & \textbf{All} & \textbf{1,821} & \textbf{96.6\%} & \textbf{672} & \textbf{99.6\%} & \textbf{587} & \textbf{100.0\%} \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Empirical verification of Proposition~1 Part (2) across all 14 local cross-score dispute sets.} Compares unnormalized linear pooling against confidence-based selection (\texttt{Self-Conf}). \textbf{Sharp} counts disputes with $\Delta_D, \Delta_G \ge 4$; \textbf{Bound Met} counts sharp disputes additionally satisfying the separation condition $\max(A_D, A_G)/\min(A_D, A_G) > (1{-}e^{-4})^{-1} \approx 1.0187$ (100.0\% agreement, 587/587, confirming Eq.~\eqref{eq:sat}). Only 3/672 sharp-margin disputes disagree, all falling inside the $<1.9\%$ self-score boundary band.}
+\label{tab:app-prop1}
+\end{table*}
+
+\section{Verification Variants, Per-Fold Breakdown, and Significance}
+\label{app:perseed}
+
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l cccccc@{}}
+\toprule
+\textbf{Suite (BIO-CRF)} & \textbf{Split / Metric} & \textbf{PoE} & \textbf{Exact-$K$} & \textbf{Prefix-KV} & \textbf{Canon-KV} & \textbf{$2{\to}3$ Always-D} & \textbf{Subset Always-D} \\
+\midrule
+Llama MixATIS & Test / Unseen OA & \textbf{59.90} / 68.57 & \textbf{59.90} / 69.05 & 59.66 / \textbf{69.52} & 59.54 / 68.57 & 59.42 / 68.57 & 59.18 / 69.52 \\
+Llama BlendATIS & All / ZO / $K{=}3$ & 73.5 / 66.8 / 58.4 & 77.0 / 71.8 / 72.4 & \textbf{77.1} / \textbf{71.9} / \textbf{73.0} & 76.0 / 70.9 / 70.3 & 76.2 / 70.7 / 76.8 & 77.7 / 73.4 / 76.8 \\
+Llama MixSNIPS & Test / Unseen OA & \textbf{86.49} / 85.59 & 86.31 / 85.59 & 86.18 / \textbf{85.89} & 86.13 / \textbf{85.89} & 86.08 / 84.98 & 85.77 / 85.59 \\
+Llama BlendSNIPS & All / ZO / $K{=}3$ & 93.9 / 92.0 / 85.2 & 94.3 / 92.7 / 86.6 & \textbf{94.6} / \textbf{93.1} / 87.5 & 94.5 / 93.0 / \textbf{88.2} & 94.3 / 92.5 / 88.3 & 94.6 / 93.2 / 88.3 \\
+Llama \textsc{NLU++} & 5-Fold Pooled OA & \textbf{72.60} & 72.18 & 71.60 & 71.34 & 71.99 & 71.01 \\
+Qwen MixATIS/Bl. & Test / All / $K{=}3$ & \textbf{56.5} / 73.5 / 61.1 & 56.2 / 75.0 / 67.0 & 56.3 / 75.5 / 67.6 & 56.3 / \textbf{76.3} / \textbf{69.7} & 56.3 / 75.4 / 74.6 & 56.0 / 76.4 / 74.6 \\
+Qwen MixSNIPS/Bl. & Test / All / $K{=}3$ & \textbf{86.7} / 94.0 / 87.1 & 86.5 / \textbf{94.7} / \textbf{90.4} & 86.5 / \textbf{94.7} / -- & -- & -- & 86.4 / 94.9 / 91.3 \\
+Qwen \textsc{NLU++} & 5-Fold Pooled OA & \textbf{71.37} & 71.21 & -- & -- & -- & 70.69 \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Verification design ablation across BIO-CRF suites.} Bold marks best among PoE / verification variants (excluding unverified \texttt{Subset Always-D} and cardinality-gated heuristics). \texttt{Prefix-KV} appends unseen candidate intents after $S_G{+}I_G$ in one shared-prefix KV pass ($4.3$--$4.6{\times}$ faster than Eq.~\eqref{eq:verify}); \texttt{Canon-KV} inserts each unseen candidate into its canonical alphabetical slot before scoring (avoiding out-of-order append penalties); \texttt{$2{\to}3$ Always-D} applies \texttt{Always-D} only when $|I_G|{=}2, |I_D|{=}3$. Conditioning verification on PoE-fused slots yields $0.00$\,pp difference.}
+\label{tab:app-ver-ablation}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.90}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l cccccc ccccc@{}}
+\toprule
+& \multicolumn{6}{c}{\textbf{\texttt{Llama-3.1-8B} BIO-CRF (OA \% \& PoE IA)}} & \multicolumn{5}{c}{\textbf{\texttt{Qwen2.5-7B} BIO-CRF (OA \% \& PoE IA)}} \\
+\cmidrule(lr){2-7}\cmidrule(lr){8-12}
+\textbf{\textsc{NLU++} Bucket ($n$)} & \textbf{View~D} & \textbf{View~G} & \textbf{Forced} & \textbf{PoE} & \textbf{Full} & \textbf{IA (PoE)} & \textbf{View~D} & \textbf{View~G} & \textbf{MoE} & \textbf{PoE} & \textbf{IA (PoE)} \\
+\midrule
+$K{=}0$ (361) & 65.93 & 70.08 & 70.91 & \textbf{71.75} & \textbf{71.75} & 94.18 & 63.71 & 67.59 & 69.25 & \textbf{69.53} & 93.63 \\
+$K{=}1$ (705) & 78.01 & 79.86 & 75.04 & \textbf{82.41} & 81.99 & 87.66 & 78.58 & 80.85 & \textbf{83.26} & \textbf{83.26} & 87.52 \\
+$K{=}2$ (1,025) & 65.17 & 70.93 & 64.29 & \textbf{73.76} & 73.37 & 82.05 & 66.44 & 71.02 & 71.22 & \textbf{71.80} & 80.00 \\
+$K{=}3$ (616 / 615) & 58.93 & 67.05 & 57.47 & \textbf{68.83} & 68.02 & 74.84 & 61.14 & 63.74 & 66.99 & \textbf{67.97} & 72.85 \\
+$K{\ge}4$ (370 / 371) & 49.46 & 52.43 & 45.14 & \textbf{57.84} & 57.57 & 62.97 & 46.90 & 48.52 & 53.91 & \textbf{54.99} & 60.38 \\
+\midrule
+\textbf{All Turns} (3,077) & 65.06 & 69.87 & 63.86 & \textbf{72.60} & 72.18 & 81.02 & 65.49 & 68.70 & 70.82 & \textbf{71.37} & 79.53 \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{\textsc{NLU++} 5-fold OOF OA (\%) and PoE IA (\%) by intent cardinality across both backbones.} Margin PoE beats both View~D and View~G in every cardinality bucket $K{=}0$--$4+$ on both \texttt{Llama-3.1-8B} and \texttt{Qwen2.5-7B} (1 turn contains a repeated gold intent string prior to set deduplication, accounting for 616/370 vs.\ 615/371 in $K{=}3/K{\ge}4$; every column closes to exact integer totals in Table~\ref{tab:nlupp}, including weighted IA $2{,}493/3{,}077 = 81.02\%$ Llama and $2{,}447/3{,}077 = 79.53\%$ Qwen2.5, and Qwen2.5 multi-intent OA $1{,}358/2{,}011 = 67.53\%$).}
+\label{tab:app-nlupp-k}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.90}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c cc ccccc c@{}}
+\toprule
+\textbf{Backbone} & \textbf{Fold} & $n$ & \textbf{RoBERTa} & \textbf{ECLM-8B} & \textbf{View~D} & \textbf{View~G} & \textbf{MoE} & \textbf{PoE} & \textbf{Full} & \textbf{$\kappa \downarrow$} \\
+\midrule
+\multirow{6}{*}{\texttt{Llama-3.1-8B} BIO-CRF} & Fold 0 (0--3) & 611 & 68.58 & 68.09 & 63.67 & 69.39 & 69.89 & \textbf{70.21} & 70.05 & .579 \\
+& Fold 1 (4--7) & 618 & 72.01 & 72.65 & 63.75 & 70.39 & \textbf{72.82} & 72.33 & 71.68 & .537 \\
+& Fold 2 (8--11) & 618 & 66.50 & 68.77 & 64.08 & 67.80 & \textbf{70.71} & \textbf{70.71} & 70.06 & .565 \\
+& Fold 3 (12--15) & 617 & 72.45 & 73.42 & 66.77 & 70.99 & 74.55 & \textbf{75.20} & 74.72 & .457 \\
+& Fold 4 (16--19) & 613 & 70.31 & 70.80 & 67.05 & 70.80 & 74.06 & \textbf{74.55} & 74.39 & .510 \\
+\cmidrule(lr){2-11}
+& \textbf{Pooled OOF} & 3,077 & 69.97 & 70.75 & 65.06 & 69.87 & 72.41 & \textbf{72.60} & 72.18 & .530 \\
+\midrule
+\multirow{6}{*}{\texttt{Qwen2.5-7B} BIO-CRF} & Fold 0 (0--3) & 611 & -- & -- & 66.94 & 66.94 & 70.05 & \textbf{70.54} & \textbf{70.54} & .541 \\
+& Fold 1 (4--7) & 618 & -- & -- & 64.56 & 70.39 & 71.04 & \textbf{71.20} & \textbf{71.20} & .493 \\
+& Fold 2 (8--11) & 618 & -- & -- & 63.75 & 68.28 & 69.26 & \textbf{70.06} & 69.90 & .575 \\
+& Fold 3 (12--15) & 617 & -- & -- & 65.32 & 68.56 & 71.47 & \textbf{72.61} & 71.96 & .437 \\
+& Fold 4 (16--19) & 613 & -- & -- & 66.88 & 69.33 & 72.27 & \textbf{72.43} & \textbf{72.43} & .508 \\
+\cmidrule(lr){2-11}
+& \textbf{Pooled OOF} & 3,077 & -- & -- & 65.49 & 68.70 & 70.82 & \textbf{71.37} & 71.21 & .511 \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Per-fold \textsc{NLU++} 5-fold cross-validation breakdown (OA \%).} Lazy fallback repairs 100\% of invalid View~G parses.}
+\label{tab:app-nlupp-folds}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.90}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c cc cc cc cc@{}}
+\toprule
+& & & \multicolumn{2}{c}{\textbf{vs.\ w/o Verify}} & \multicolumn{2}{c}{\textbf{vs.\ View~D}} & \multicolumn{2}{c}{\textbf{vs.\ View~G}} & \multicolumn{2}{c}{\textbf{vs.\ Forced-$|I_D|$}} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
+\textbf{Benchmark / Split} & \textbf{Metric} & $n$ & \textbf{W:L} & \textbf{$p$-val.} & \textbf{W:L} & \textbf{$p$-val.} & \textbf{W:L} & \textbf{$p$-val.} & \textbf{W:L} & \textbf{$p$-val.} \\
+\midrule
+MixATIS Dev (Llama) & OA & 759 & 0:1 & 1.0 & 62:13 & $8.4{\times}10^{-9}$ & 37:15 & $3.2{\times}10^{-3}$ & 13:0 & $2.4{\times}10^{-4}$ \\
+MixATIS Test (Llama) & OA & 828 & 0:0 & 1.0 & 96:1 & $1.2{\times}10^{-27}$ & 32:29 & .80 & 40:5 & $7.9{\times}10^{-8}$ \\
+MixSNIPS Test (Llama, PoE$^\dagger$) & OA & 2,199 & -- & -- & 86:10 & $3.2{\times}10^{-16}$ & 109:56 & $4.5{\times}10^{-5}$ & -- & -- \\
+MixSNIPS Test (Llama, Full) & OA & 2,199 & 0:4 & .125 & 83:10 & $1.8{\times}10^{-15}$ & 109:59 & $1.4{\times}10^{-4}$ & 25:3 & $2.7{\times}10^{-5}$ \\
+MixSNIPS Test (Qwen2.5, PoE) & OA & 2,199 & 4:0$^*$ & .125 & 76:11 & $4.2{\times}10^{-13}$ & 112:45 & $8.9{\times}10^{-8}$ & -- & -- \\
+MixSNIPS Test (Qwen2.5, Full) & OA & 2,199 & 0:4 & .125 & 72:11 & $3.9{\times}10^{-12}$ & 112:49 & $7.5{\times}10^{-7}$ & -- & -- \\
+\textsc{NLU++} 5-Fold OOF (Llama, PoE) & OA & 3,077 & 18:5$^*$ & .011 & 289:57 & $1.7{\times}10^{-38}$ & 199:115 & $2.5{\times}10^{-6}$ & -- & -- \\
+\textsc{NLU++} 5-Fold OOF (Llama, Full) & OA & 3,077 & 5:18 & .011 & 271:52 & $7.0{\times}10^{-37}$ & 204:133 & $1.3{\times}10^{-4}$ & 283:27 & $5.6{\times}10^{-55}$ \\
+\textsc{NLU++} 5-Fold OOF (Qwen2.5, PoE) & OA & 3,077 & 11:6$^*$ & .332 & 275:94 & $1.0{\times}10^{-21}$ & 202:120 & $5.7{\times}10^{-6}$ & -- & -- \\
+\midrule
+BlendATIS All (Llama) & IA & 1,125 & 40:1 & $3.8{\times}10^{-11}$ & 50:15 & $1.6{\times}10^{-5}$ & 81:10 & $5.9{\times}10^{-15}$ & 42:3 & $8.7{\times}10^{-10}$ \\
+BlendATIS ZO (Llama) & IA & 793 & 40:1 & $3.8{\times}10^{-11}$ & 33:15 & .0133 & 79:8 & $8.4{\times}10^{-16}$ & 32:2 & $6.9{\times}10^{-8}$ \\
+BlendATIS $K{=}3$ (Llama) & IA & 185 & 26:0 & $3.0{\times}10^{-8}$ & 16:8 & .152 & 39:4 & $3.1{\times}10^{-8}$ & 19:2 & $2.2{\times}10^{-4}$ \\
+BlendATIS ZO (Qwen BIO-CRF) & IA & 793 & 24:1 & $1.5{\times}10^{-6}$ & 23:18 & .533 & 83:15 & $1.4{\times}10^{-12}$ & 9:0 & $3.9{\times}10^{-3}$ \\
+BlendSNIPS ZO (Llama) & IA & 1,796 & 13:1 & $1.8{\times}10^{-3}$ & 85:21 & $2.6{\times}10^{-10}$ & 68:17 & $2.2{\times}10^{-8}$ & 110:3 & $4.6{\times}10^{-29}$ \\
+BlendSNIPS $K{=}3$ (Llama) & IA & 574 & 8:0 & $7.8{\times}10^{-3}$ & 43:11 & $1.4{\times}10^{-5}$ & 28:13 & .028 & 53:1 & $6.1{\times}10^{-15}$ \\
+BlendSNIPS All (Qwen2.5) & IA & 2,615 & 27:9 & $3.9{\times}10^{-3}$ & 68:20 & $2.8{\times}10^{-7}$ & 91:22 & $3.7{\times}10^{-11}$ & -- & -- \\
+BlendSNIPS ZO (Qwen2.5) & IA & 1,796 & 27:7 & $8.2{\times}10^{-4}$ & 65:13 & $1.8{\times}10^{-9}$ & 91:19 & $1.9{\times}10^{-12}$ & -- & -- \\
+BlendSNIPS $K{=}3$ (Qwen2.5) & IA & 574 & 19:0 & $3.8{\times}10^{-6}$ & 33:8 & $1.1{\times}10^{-4}$ & 44:8 & $4.0{\times}10^{-7}$ & -- & -- \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Exact paired two-sided McNemar tests for \textbf{CompPoE (Full)} (and $^*$PoE vs.\ Full; $^\dagger$paired Table~\ref{tab:mech} archive) vs.\ comparators.} Every win--loss difference $W{-}L$ reconciles identically with Tables~\ref{tab:nlupp}--\ref{tab:mech} (e.g., Llama BlendATIS ZO vs.\ View~D: $33{-}15{=}18 = 569{-}551$; All: $50{-}15{=}35$). All $p$-values are unadjusted exact pairwise tests; under family-wise Holm--Bonferroni correction across all 63 listed cells (61 distinct pairs), every core \textsc{NLU++}, MixSNIPS, and BlendX gain vs.\ views/PoE with $p{\le}1.4{\times}10^{-4}$ remains significant ($p_{\text{Holm}}{<}0.01$), whereas marginal OOD edges ($p{\in}[0.008, 0.028]$) are exploratory. Against \texttt{Linear MoE} / \texttt{Linear MoE+Verify}: PoE beats Linear MoE on Llama MixSNIPS Test ($21{:}8$, $p{=}0.024$) and Qwen2.5 MixSNIPS Test ($24{:}10$, $p{=}0.024$); CompPoE Full beats Linear MoE+Verify on Llama BlendSNIPS All/ZO/$K{=}3$ ($p{\le}0.039$) with no significant difference on BlendATIS ($p{\ge}0.45$).}
+\label{tab:app-mcnemar}
+\end{table*}
+
+\paragraph{Weight Sensitivity, Prompt Symmetry, and Routing Baselines.}
+As plotted in Figure~\ref{fig:regimes}b, sweeping $\ell_D + \lambda \ell_G$ over $\lambda \in \{0.25, 0.5, 1.0, 2.0, 4.0\}$ on Llama BIO-CRF confirms that parameter-free equal weighting ($\lambda{=}1$) sits at the exact peak on MixSNIPS Test (86.49\%) and BlendSNIPS All (93.88\%) while balancing MixATIS Test vs.\ BlendATIS OOD. Adding View~D's rotated intent list to View~G still yields 63.78\% BlendATIS $K{=}3$ IA (95.5\% under-predictions), and Margin PoE still outperforms prompt-matched View~G ($p{=}2.2{\times}10^{-4}$). Comparing against zero-loss routing rules on MixATIS Test (59.90\% OA), View-D confidence routing requires $\tau{=}0.999$ (reaching only 60.0\% BlendATIS $K{=}3$) and a PoE margin bonus ($+4$) reaches 64.3\%, trailing threshold-free \textbf{CompPoE (Full)} at 72.43\% $K{=}3$ (cutting BlendATIS Missed Intent Rate $12.7\%\to 7.7\%$ and MAE $0.245\to 0.145$).
+
+\section{Qualitative Cases and Error Direction}
+\label{app:cases}
+
+\paragraph{Representative BlendATIS $K{=}3$ Cases (\texttt{Llama-3.1-8B}).}
+On BlendATIS \#257 (\emph{``while telling me about the m80 aircraft list airports after how many canadian airlines flights use aircraft dh8''}; gold \texttt{\{aircraft, airport, quantity\}}), View~D predicts all three intents ($\Delta_D{=}1.76$) while View~G stops early at \texttt{[aircraft, airport]} ($\Delta_G{=}5.76$). Margin PoE fails ($\Delta_G > \Delta_D$), whereas Prefix-KV blind verification ranks \texttt{quantity} at $0.00$\,nats vs.\ \texttt{distance} ($-6.25$), achieving exact consensus with $I_D$. Conversely, on BlendATIS \#181 (\texttt{\{capacity, distance, ground\_service\}}), View~G stops at \texttt{[capacity, ground\_service]} and under Prefix-KV scoring high-frequency prior \texttt{atis\_flight} ($-3.93$\,nats) narrowly edges \texttt{atis\_distance} ($-3.94$\,nats) when appended out of canonical order, missing consensus and illustrating the residual failure mode.
+
+\paragraph{\textsc{NLU++} Error Direction.}
+Across all 3,077 5-fold OOF turns (\texttt{Llama-3.1-8B} BIO-CRF), View~G's error direction contrasts sharply with BlendX: $K{=}0$ (100\% over), $K{=}1$ (74.3\% over, 9.7\% under), $K{=}2$ (40.4\% over, 29.6\% under), $K{=}3$ (29.3\% over, 43.3\% under), and $K{\ge}4$ (9.7\% over, 69.5\% under), while View~D generates 130 over-predictions on $K \in \{1,2\}$---confirming why strict-subset triggers on \textsc{NLU++} reflect benign act co-occurrences rather than OOD premature stopping.

@@ -1,0 +1,49 @@
+{
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "precision": "bfloat16",
+  "attention": "sdpa",
+  "n_test": 828,
+  "dual_r16_peak_vram_gib": 17.86,
+  "peft_adapter_switch_ms": 21.5517,
+  "phase_peak_vram_gib": {
+    "view_d_bs16": 15.71,
+    "view_g_bs32": 17.89,
+    "poe_bs16": 16.32
+  },
+  "batched_ms_per_utt": {
+    "view_d_bs16": 16.6,
+    "view_g_bs32": 275.85,
+    "poe_bs16_amort": 39.23
+  },
+  "online_bs1_ms_per_utt": {
+    "n": 50,
+    "view_d_bs1": 90.0,
+    "view_g_bs1": 4320.93
+  },
+  "disputes": {
+    "n_int_disputes": 155,
+    "n_slot_disputes": 226,
+    "n_tf_cands": 1008
+  },
+  "unconstrained_invalid_n": 69,
+  "unconstrained_invalid_pct": 8.33,
+  "fsm_bench": {
+    "n_frames": 20,
+    "n_real_failed": 20,
+    "fast_valid": "20/20",
+    "bit_exact_parity": "20/20",
+    "fast_sec_per_fail": 6.288,
+    "legacy_sec_per_fail": 6.296,
+    "e2e_speedup_x": 1.0,
+    "fast_mask_ms_per_step": 0.738,
+    "legacy_mask_ms_per_step": 0.747,
+    "mask_step_speedup_x": 1.01,
+    "total_steps_fast": 1490,
+    "total_steps_legacy": 1490
+  },
+  "e2e_amort_ms": {
+    "mixsnips_0_82pct_fast": 383.2,
+    "mixatis_12pct_fast": 1086.2,
+    "mixatis_12pct_legacy": 1087.2
+  }
+}

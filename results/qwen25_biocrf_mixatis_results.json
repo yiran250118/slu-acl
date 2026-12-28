@@ -1,0 +1,483 @@
+{
+  "part1_qwen25_biocrf_mixatis": {
+    "vd_manifest": {
+      "view": "view_d",
+      "model": "Qwen/Qwen2.5-7B-Instruct",
+      "seed": 42,
+      "epochs": 2,
+      "best_epoch": 2,
+      "global_steps": 550,
+      "lr": 0.0001,
+      "head_lr_multiplier": 10.0,
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "global_batch_size": 48,
+      "head_type": "crf",
+      "loss_mode": "exact_nll",
+      "single_read": false,
+      "augment": false,
+      "augment_stats": null,
+      "schema_intent_bridge": true,
+      "allow_empty_intents": false,
+      "trainable_lora_params": 40370176,
+      "trainable_head_params": 617609,
+      "peak_vram_gib": 29.151,
+      "elapsed_seconds": 967.63,
+      "history": [
+        {
+          "epoch": 1,
+          "global_step": 275,
+          "dev": {
+            "OA": 69.57,
+            "SF1": 93.93,
+            "IA": 91.44
+          }
+        },
+        {
+          "epoch": 2,
+          "global_step": 550,
+          "dev": {
+            "OA": 71.81,
+            "SF1": 94.53,
+            "IA": 92.75
+          }
+        }
+      ]
+    },
+    "splits": {
+      "dev": {
+        "n": 759,
+        "subset_triggers": 9,
+        "trigger_rate_pct": 1.19,
+        "consensus_hits": 5,
+        "consensus_precision_pct": 20.0,
+        "metrics": {
+          "ViewD": {
+            "OA": 71.81,
+            "SF1": 94.53,
+            "IA": 92.75
+          },
+          "ViewG": {
+            "OA": 87.22,
+            "SF1": 97.87,
+            "IA": 94.07
+          },
+          "PoE": {
+            "OA": 86.56,
+            "SF1": 97.75,
+            "IA": 94.2
+          },
+          "Forced": {
+            "OA": 86.17,
+            "SF1": 97.75,
+            "IA": 93.68
+          },
+          "AlwaysDSub": {
+            "OA": 86.17,
+            "SF1": 97.75,
+            "IA": 93.68
+          },
+          "Full": {
+            "OA": 86.17,
+            "SF1": 97.75,
+            "IA": 93.81
+          }
+        },
+        "mcnemar_full_vs": {
+          "PoE": {
+            "win": 0,
+            "loss": 3,
+            "p_value": 0.25
+          },
+          "ViewD": {
+            "win": 121,
+            "loss": 12,
+            "p_value": 7.805904320346072e-24
+          },
+          "ViewG": {
+            "win": 8,
+            "loss": 16,
+            "p_value": 0.15158963203430176
+          },
+          "Forced": {
+            "win": 0,
+            "loss": 0,
+            "p_value": 1.0
+          },
+          "AlwaysDSub": {
+            "win": 0,
+            "loss": 0,
+            "p_value": 1.0
+          }
+        },
+        "vg_repair": {
+          "num_total": 759,
+          "num_failed_unconstrained": 12,
+          "num_repaired": 12,
+          "valid_rate_pct": 100.0,
+          "repair_seconds": 83.717
+        }
+      },
+      "test": {
+        "n": 828,
+        "subset_triggers": 11,
+        "trigger_rate_pct": 1.33,
+        "consensus_hits": 7,
+        "consensus_precision_pct": 0.0,
+        "metrics": {
+          "ViewD": {
+            "OA": 50.24,
+            "SF1": 89.61,
+            "IA": 76.45
+          },
+          "ViewG": {
+            "OA": 57.13,
+            "SF1": 90.8,
+            "IA": 83.45
+          },
+          "PoE": {
+            "OA": 56.52,
+            "SF1": 90.75,
+            "IA": 82.73
+          },
+          "Forced": {
+            "OA": 56.04,
+            "SF1": 90.75,
+            "IA": 81.76
+          },
+          "AlwaysDSub": {
+            "OA": 56.04,
+            "SF1": 90.75,
+            "IA": 81.76
+          },
+          "Full": {
+            "OA": 56.16,
+            "SF1": 90.75,
+            "IA": 82.25
+          }
+        },
+        "mcnemar_full_vs": {
+          "PoE": {
+            "win": 0,
+            "loss": 3,
+            "p_value": 0.25
+          },
+          "ViewD": {
+            "win": 54,
+            "loss": 5,
+            "p_value": 1.9067358802971057e-11
+          },
+          "ViewG": {
+            "win": 31,
+            "loss": 39,
+            "p_value": 0.40296307504607976
+          },
+          "Forced": {
+            "win": 1,
+            "loss": 0,
+            "p_value": 1.0
+          },
+          "AlwaysDSub": {
+            "win": 1,
+            "loss": 0,
+            "p_value": 1.0
+          }
+        },
+        "vg_repair": {
+          "num_total": 828,
+          "num_failed_unconstrained": 80,
+          "num_repaired": 80,
+          "valid_rate_pct": 100.0,
+          "repair_seconds": 389.567
+        }
+      },
+      "unseen_2clause": {
+        "n": 210,
+        "subset_triggers": 1,
+        "trigger_rate_pct": 0.48,
+        "consensus_hits": 0,
+        "consensus_precision_pct": 0.0,
+        "metrics": {
+          "ViewD": {
+            "OA": 66.19,
+            "SF1": 92.86,
+            "IA": 93.81
+          },
+          "ViewG": {
+            "OA": 70.95,
+            "SF1": 93.68,
+            "IA": 95.71
+          },
+          "PoE": {
+            "OA": 70.48,
+            "SF1": 93.59,
+            "IA": 94.76
+          },
+          "Forced": {
+            "OA": 70.48,
+            "SF1": 93.59,
+            "IA": 94.76
+          },
+          "AlwaysDSub": {
+            "OA": 70.48,
+            "SF1": 93.59,
+            "IA": 94.76
+          },
+          "Full": {
+            "OA": 70.48,
+            "SF1": 93.59,
+            "IA": 94.76
+          }
+        },
+        "mcnemar_full_vs": {
+          "PoE": {
+            "win": 0,
+            "loss": 0,
+            "p_value": 1.0
+          },
+          "ViewD": {
+            "win": 10,
+            "loss": 1,
+            "p_value": 0.01171875
+          },
+          "ViewG": {
+            "win": 9,
+            "loss": 10,
+            "p_value": 1.0
+          },
+          "Forced": {
+            "win": 0,
+            "loss": 0,
+            "p_value": 1.0
+          },
+          "AlwaysDSub": {
+            "win": 0,
+            "loss": 0,
+            "p_value": 1.0
+          }
+        },
+        "vg_repair": {
+          "num_total": 210,
+          "num_failed_unconstrained": 3,
+          "num_repaired": 3,
+          "valid_rate_pct": 100.0,
+          "repair_seconds": 20.341
+        }
+      },
+      "blendx_ood": {
+        "n": 1125,
+        "subset_triggers": 116,
+        "trigger_rate_pct": 10.31,
+        "consensus_hits": 84,
+        "consensus_precision_pct": 76.19,
+        "metrics": {
+          "ViewD": {
+            "IA": 74.49
+          },
+          "ViewG": {
+            "IA": 70.58
+          },
+          "PoE": {
+            "IA": 73.51
+          },
+          "Forced": {
+            "IA": 74.22
+          },
+          "AlwaysDSub": {
+            "IA": 76.44
+          },
+          "Full": {
+            "IA": 75.02
+          }
+        },
+        "mcnemar_full_vs": {
+          "PoE": {
+            "win": 24,
+            "loss": 7,
+            "p_value": 0.003326892852783203
+          },
+          "ViewD": {
+            "win": 24,
+            "loss": 18,
+            "p_value": 0.44079906734259566
+          },
+          "ViewG": {
+            "win": 83,
+            "loss": 33,
+            "p_value": 3.865427244352972e-06
+          },
+          "Forced": {
+            "win": 9,
+            "loss": 0,
+            "p_value": 0.00390625
+          },
+          "AlwaysDSub": {
+            "win": 2,
+            "loss": 18,
+            "p_value": 0.0004024505615234375
+          }
+        },
+        "zero_overlap": {
+          "n": 793,
+          "acc": {
+            "ViewD": 70.62,
+            "ViewG": 62.67,
+            "PoE": 68.35,
+            "Forced": 70.11,
+            "AlwaysDSub": 73.27,
+            "Full": 71.25
+          },
+          "mcnemar_full_vs": {
+            "PoE": {
+              "win": 24,
+              "loss": 1,
+              "p_value": 1.5497207641601562e-06
+            },
+            "ViewD": {
+              "win": 23,
+              "loss": 18,
+              "p_value": 0.5327092552361137
+            },
+            "ViewG": {
+              "win": 83,
+              "loss": 15,
+              "p_value": 1.3988186908802743e-12
+            },
+            "Forced": {
+              "win": 9,
+              "loss": 0,
+              "p_value": 0.00390625
+            },
+            "AlwaysDSub": {
+              "win": 2,
+              "loss": 18,
+              "p_value": 0.0004024505615234375
+            }
+          }
+        },
+        "in_vocab_zo": {
+          "n": 685,
+          "acc": {
+            "ViewD": 81.75,
+            "ViewG": 72.55,
+            "PoE": 79.12,
+            "Forced": 81.17,
+            "AlwaysDSub": 84.82,
+            "Full": 82.48
+          },
+          "mcnemar_full_vs": {
+            "PoE": {
+              "win": 24,
+              "loss": 1,
+              "p_value": 1.5497207641601562e-06
+            },
+            "ViewD": {
+              "win": 23,
+              "loss": 18,
+              "p_value": 0.5327092552361137
+            },
+            "ViewG": {
+              "win": 83,
+              "loss": 15,
+              "p_value": 1.3988186908802743e-12
+            },
+            "Forced": {
+              "win": 9,
+              "loss": 0,
+              "p_value": 0.00390625
+            },
+            "AlwaysDSub": {
+              "win": 2,
+              "loss": 18,
+              "p_value": 0.0004024505615234375
+            }
+          }
+        },
+        "in_vocab_zo_k2": {
+          "n": 500,
+          "acc": {
+            "ViewD": 86.2,
+            "ViewG": 80.0,
+            "PoE": 85.8,
+            "Forced": 87.8,
+            "AlwaysDSub": 88.6,
+            "Full": 88.4
+          },
+          "mcnemar_full_vs": {
+            "PoE": {
+              "win": 14,
+              "loss": 1,
+              "p_value": 0.0009765625
+            },
+            "ViewD": {
+              "win": 14,
+              "loss": 3,
+              "p_value": 0.012725830078125
+            },
+            "ViewG": {
+              "win": 49,
+              "loss": 7,
+              "p_value": 7.455210310203242e-09
+            },
+            "Forced": {
+              "win": 3,
+              "loss": 0,
+              "p_value": 0.25
+            },
+            "AlwaysDSub": {
+              "win": 2,
+              "loss": 3,
+              "p_value": 1.0
+            }
+          }
+        },
+        "in_vocab_zo_k3": {
+          "n": 185,
+          "acc": {
+            "ViewD": 69.73,
+            "ViewG": 52.43,
+            "PoE": 61.08,
+            "Forced": 63.24,
+            "AlwaysDSub": 74.59,
+            "Full": 66.49
+          },
+          "mcnemar_full_vs": {
+            "PoE": {
+              "win": 10,
+              "loss": 0,
+              "p_value": 0.001953125
+            },
+            "ViewD": {
+              "win": 9,
+              "loss": 15,
+              "p_value": 0.30745625495910645
+            },
+            "ViewG": {
+              "win": 34,
+              "loss": 8,
+              "p_value": 6.87711149112147e-05
+            },
+            "Forced": {
+              "win": 6,
+              "loss": 0,
+              "p_value": 0.03125
+            },
+            "AlwaysDSub": {
+              "win": 0,
+              "loss": 15,
+              "p_value": 6.103515625e-05
+            }
+          }
+        },
+        "vg_repair": {
+          "num_total": 1125,
+          "num_failed_unconstrained": 147,
+          "num_repaired": 147,
+          "valid_rate_pct": 100.0,
+          "repair_seconds": 327.291
+        }
+      }
+    },
+    "elapsed_sec": 2539.6
+  }
+}

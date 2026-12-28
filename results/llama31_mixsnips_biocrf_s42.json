@@ -1,0 +1,454 @@
+{
+  "tag": "llama31_mixsnips_0x_crf_s42",
+  "dataset": "mixsnips",
+  "model": "unsloth/Meta-Llama-3.1-8B-Instruct",
+  "seed": 42,
+  "minutes": 70.66,
+  "view_d_meta": {
+    "variant": "llama31_mixsnips_0x_crf_s42-VD",
+    "head_params": 358741,
+    "crf_params": 6399,
+    "best_epoch": 2,
+    "seconds": 3439.5,
+    "peak_vram_gib": 28.13,
+    "standalone_metrics": {
+      "dev": {
+        "OA": 83.48,
+        "SF1": 96.56,
+        "IA": 97.63
+      },
+      "test": {
+        "OA": 82.99,
+        "SF1": 96.79,
+        "IA": 95.5
+      },
+      "unseen_2clause": {
+        "OA": 83.78,
+        "SF1": 96.92,
+        "IA": 95.2
+      },
+      "blendx_ood": {
+        "IA": 91.66
+      }
+    }
+  },
+  "view_g_repair": {
+    "dev": {
+      "num_total": 2198,
+      "num_failed_unconstrained": 19,
+      "num_repaired": 19,
+      "valid_rate_pct": 100.0,
+      "repair_seconds": 54.194
+    },
+    "test": {
+      "num_total": 2199,
+      "num_failed_unconstrained": 27,
+      "num_repaired": 27,
+      "valid_rate_pct": 100.0,
+      "repair_seconds": 74.609
+    },
+    "unseen_2clause": {
+      "num_total": 333,
+      "num_failed_unconstrained": 5,
+      "num_repaired": 5,
+      "valid_rate_pct": 100.0,
+      "repair_seconds": 12.693
+    },
+    "blendx_ood": {
+      "num_total": 2615,
+      "num_failed_unconstrained": 111,
+      "num_repaired": 111,
+      "valid_rate_pct": 100.0,
+      "repair_seconds": 56.595
+    }
+  },
+  "comppoe": {
+    "dev": {
+      "n": 2198,
+      "dispute_rate_pct": 12.92,
+      "kappa": 0.6525,
+      "complementary_count": 209,
+      "complementary_resolution_pct": 74.16,
+      "oracle_union_pct": 88.4,
+      "metrics": {
+        "ViewD": {
+          "OA": 83.48,
+          "SF1": 96.56,
+          "IA": 97.63
+        },
+        "ViewG": {
+          "OA": 83.8,
+          "SF1": 96.34,
+          "IA": 98.32
+        },
+        "RerankG": {
+          "OA": 84.3,
+          "SF1": 96.47,
+          "IA": 98.32
+        },
+        "SelfConf": {
+          "OA": 85.53,
+          "SF1": 96.92,
+          "IA": 98.04
+        },
+        "LinearMoE": {
+          "OA": 85.71,
+          "SF1": 96.94,
+          "IA": 98.04
+        },
+        "DevCalPoE": {
+          "OA": 86.26,
+          "SF1": 97.04,
+          "IA": 98.32
+        },
+        "CompPoE": {
+          "OA": 86.03,
+          "SF1": 97.0,
+          "IA": 98.13
+        }
+      },
+      "lambda_sweep_acc": {
+        "0.25": 84.85,
+        "0.5": 85.4,
+        "1.0": 86.03,
+        "2.0": 86.17,
+        "4.0": 85.81
+      },
+      "mcnemar_comppoe_vs": {
+        "ViewD": {
+          "win": 71,
+          "loss": 15,
+          "p_value": 7.076057190944836e-10
+        },
+        "ViewG": {
+          "win": 88,
+          "loss": 39,
+          "p_value": 1.6333804091764795e-05
+        },
+        "RerankG": {
+          "win": 77,
+          "loss": 39,
+          "p_value": 0.0005340946135287203
+        },
+        "SelfConf": {
+          "win": 17,
+          "loss": 6,
+          "p_value": 0.03468966484069824
+        },
+        "LinearMoE": {
+          "win": 11,
+          "loss": 4,
+          "p_value": 0.11846923828124999
+        }
+      }
+    },
+    "test": {
+      "n": 2199,
+      "dispute_rate_pct": 16.23,
+      "kappa": 0.569,
+      "complementary_count": 261,
+      "complementary_resolution_pct": 74.71,
+      "oracle_union_pct": 89.45,
+      "metrics": {
+        "ViewD": {
+          "OA": 82.99,
+          "SF1": 96.79,
+          "IA": 95.5
+        },
+        "ViewG": {
+          "OA": 84.04,
+          "SF1": 96.5,
+          "IA": 96.82
+        },
+        "RerankG": {
+          "OA": 84.27,
+          "SF1": 96.65,
+          "IA": 97.32
+        },
+        "SelfConf": {
+          "OA": 85.86,
+          "SF1": 97.31,
+          "IA": 96.0
+        },
+        "LinearMoE": {
+          "OA": 85.9,
+          "SF1": 97.29,
+          "IA": 96.04
+        },
+        "DevCalPoE": {
+          "OA": 86.27,
+          "SF1": 97.29,
+          "IA": 96.95
+        },
+        "CompPoE": {
+          "OA": 86.45,
+          "SF1": 97.35,
+          "IA": 96.77
+        }
+      },
+      "lambda_sweep_acc": {
+        "0.25": 85.13,
+        "0.5": 85.99,
+        "1.0": 86.45,
+        "2.0": 85.95,
+        "4.0": 85.68
+      },
+      "mcnemar_comppoe_vs": {
+        "ViewD": {
+          "win": 86,
+          "loss": 10,
+          "p_value": 3.2114796492801454e-16
+        },
+        "ViewG": {
+          "win": 109,
+          "loss": 56,
+          "p_value": 4.487254894911825e-05
+        },
+        "RerankG": {
+          "win": 102,
+          "loss": 54,
+          "p_value": 0.00015042148076348144
+        },
+        "SelfConf": {
+          "win": 24,
+          "loss": 11,
+          "p_value": 0.040959591511636986
+        },
+        "LinearMoE": {
+          "win": 21,
+          "loss": 9,
+          "p_value": 0.042773945257067694
+        }
+      }
+    },
+    "unseen_2clause": {
+      "n": 333,
+      "dispute_rate_pct": 13.81,
+      "kappa": 0.6326,
+      "complementary_count": 33,
+      "complementary_resolution_pct": 69.7,
+      "oracle_union_pct": 88.89,
+      "metrics": {
+        "ViewD": {
+          "OA": 83.78,
+          "SF1": 96.92,
+          "IA": 95.2
+        },
+        "ViewG": {
+          "OA": 84.08,
+          "SF1": 96.81,
+          "IA": 97.3
+        },
+        "RerankG": {
+          "OA": 83.78,
+          "SF1": 96.93,
+          "IA": 96.1
+        },
+        "SelfConf": {
+          "OA": 84.38,
+          "SF1": 96.99,
+          "IA": 95.2
+        },
+        "LinearMoE": {
+          "OA": 84.98,
+          "SF1": 97.13,
+          "IA": 95.2
+        },
+        "DevCalPoE": {
+          "OA": 85.59,
+          "SF1": 97.25,
+          "IA": 95.5
+        },
+        "CompPoE": {
+          "OA": 85.89,
+          "SF1": 97.22,
+          "IA": 95.5
+        }
+      },
+      "lambda_sweep_acc": {
+        "0.25": 85.29,
+        "0.5": 85.89,
+        "1.0": 85.89,
+        "2.0": 85.89,
+        "4.0": 85.29
+      },
+      "mcnemar_comppoe_vs": {
+        "ViewD": {
+          "win": 9,
+          "loss": 2,
+          "p_value": 0.0654296875
+        },
+        "ViewG": {
+          "win": 14,
+          "loss": 8,
+          "p_value": 0.28627872467041016
+        },
+        "RerankG": {
+          "win": 13,
+          "loss": 6,
+          "p_value": 0.1670684814453125
+        },
+        "SelfConf": {
+          "win": 8,
+          "loss": 3,
+          "p_value": 0.2265625
+        },
+        "LinearMoE": {
+          "win": 6,
+          "loss": 3,
+          "p_value": 0.5078125
+        }
+      }
+    },
+    "blendx_ood": {
+      "n": 2615,
+      "dispute_rate_pct": 9.1,
+      "kappa": 0.4734,
+      "complementary_count": 203,
+      "complementary_resolution_pct": 75.86,
+      "oracle_union_pct": 95.87,
+      "metrics": {
+        "ViewD": {
+          "IA": 91.66
+        },
+        "ViewG": {
+          "IA": 92.31
+        },
+        "RerankG": {
+          "IA": 92.16
+        },
+        "SelfConf": {
+          "IA": 93.46
+        },
+        "LinearMoE": {
+          "IA": 93.65
+        },
+        "DevCalPoE": {
+          "IA": 92.62
+        },
+        "CompPoE": {
+          "IA": 94.0
+        }
+      },
+      "lambda_sweep_acc": {
+        "0.25": 93.58,
+        "0.5": 93.96,
+        "1.0": 94.0,
+        "2.0": 93.31,
+        "4.0": 92.73
+      },
+      "mcnemar_comppoe_vs": {
+        "ViewD": {
+          "win": 96,
+          "loss": 35,
+          "p_value": 9.39531721168893e-08
+        },
+        "ViewG": {
+          "win": 58,
+          "loss": 14,
+          "p_value": 1.6464300115968573e-07
+        },
+        "RerankG": {
+          "win": 53,
+          "loss": 5,
+          "p_value": 3.496476719266895e-11
+        },
+        "SelfConf": {
+          "win": 25,
+          "loss": 11,
+          "p_value": 0.028816719655878845
+        },
+        "LinearMoE": {
+          "win": 19,
+          "loss": 10,
+          "p_value": 0.13604594767093658
+        }
+      },
+      "overlap": {
+        "n": 819,
+        "acc": {
+          "ViewD": 96.95,
+          "ViewG": 97.8,
+          "RerankG": 97.92,
+          "SelfConf": 97.8,
+          "LinearMoE": 97.8,
+          "DevCalPoE": 97.92,
+          "CompPoE": 98.05
+        },
+        "mcnemar_comppoe_vs_viewg": {
+          "win": 2,
+          "loss": 0,
+          "p_value": 0.5
+        }
+      },
+      "zero_overlap": {
+        "n": 1796,
+        "acc": {
+          "ViewD": 89.25,
+          "ViewG": 89.81,
+          "RerankG": 89.53,
+          "SelfConf": 91.48,
+          "LinearMoE": 91.76,
+          "DevCalPoE": 90.2,
+          "CompPoE": 92.15
+        },
+        "mcnemar_comppoe_vs_viewg": {
+          "win": 56,
+          "loss": 14,
+          "p_value": 4.3028401315359276e-07
+        }
+      },
+      "in_vocab_zero_overlap": {
+        "n": 1796,
+        "acc": {
+          "ViewD": 89.25,
+          "ViewG": 89.81,
+          "RerankG": 89.53,
+          "SelfConf": 91.48,
+          "LinearMoE": 91.76,
+          "DevCalPoE": 90.2,
+          "CompPoE": 92.15
+        },
+        "mcnemar_comppoe_vs_viewg": {
+          "win": 56,
+          "loss": 14,
+          "p_value": 4.3028401315359276e-07
+        }
+      },
+      "in_vocab_zo_k2": {
+        "n": 1222,
+        "acc": {
+          "ViewD": 92.96,
+          "ViewG": 92.55,
+          "RerankG": 92.8,
+          "SelfConf": 95.09,
+          "LinearMoE": 95.25,
+          "DevCalPoE": 93.86,
+          "CompPoE": 95.25
+        },
+        "mcnemar_comppoe_vs_viewg": {
+          "win": 36,
+          "loss": 3,
+          "p_value": 3.608874976634979e-08
+        }
+      },
+      "in_vocab_zo_k3": {
+        "n": 574,
+        "acc": {
+          "ViewD": 81.36,
+          "ViewG": 83.97,
+          "RerankG": 82.58,
+          "SelfConf": 83.8,
+          "LinearMoE": 84.32,
+          "DevCalPoE": 82.4,
+          "CompPoE": 85.54
+        },
+        "mcnemar_comppoe_vs_viewg": {
+          "win": 20,
+          "loss": 11,
+          "p_value": 0.14961278438568115
+        }
+      }
+    }
+  }
+}

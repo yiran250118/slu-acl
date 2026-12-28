@@ -1,0 +1,187 @@
+{
+  "margin_threshold": 4.0,
+  "ratio_threshold": 1.018657,
+  "splits": {
+    "MixSNIPS Dev (Llama)": {
+      "intent": {
+        "disputes": 33,
+        "all_agree": 33,
+        "all_agree_pct": 100.0,
+        "sharp_disputes": 9,
+        "sharp_agree": 9,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 6,
+        "bound_agree": 6,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 300,
+        "all_agree": 286,
+        "all_agree_pct": 95.33,
+        "sharp_disputes": 77,
+        "sharp_agree": 77,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 73,
+        "bound_agree": 73,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "MixSNIPS Test (Llama)": {
+      "intent": {
+        "disputes": 74,
+        "all_agree": 74,
+        "all_agree_pct": 100.0,
+        "sharp_disputes": 18,
+        "sharp_agree": 18,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 15,
+        "bound_agree": 15,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 285,
+        "all_agree": 268,
+        "all_agree_pct": 94.04,
+        "sharp_disputes": 71,
+        "sharp_agree": 71,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 68,
+        "bound_agree": 68,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "BlendSNIPS OOD (Llama)": {
+      "intent": {
+        "disputes": 178,
+        "all_agree": 176,
+        "all_agree_pct": 98.88,
+        "sharp_disputes": 65,
+        "sharp_agree": 65,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 36,
+        "bound_agree": 36,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "MixATIS Dev (Llama)": {
+      "intent": {
+        "disputes": 41,
+        "all_agree": 39,
+        "all_agree_pct": 95.12,
+        "sharp_disputes": 22,
+        "sharp_agree": 22,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 19,
+        "bound_agree": 19,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 103,
+        "all_agree": 102,
+        "all_agree_pct": 99.03,
+        "sharp_disputes": 61,
+        "sharp_agree": 60,
+        "sharp_agree_pct": 98.36,
+        "bound_met": 58,
+        "bound_agree": 58,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "MixATIS Test (Llama)": {
+      "intent": {
+        "disputes": 161,
+        "all_agree": 159,
+        "all_agree_pct": 98.76,
+        "sharp_disputes": 121,
+        "sharp_agree": 121,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 112,
+        "bound_agree": 112,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 201,
+        "all_agree": 199,
+        "all_agree_pct": 99.0,
+        "sharp_disputes": 129,
+        "sharp_agree": 128,
+        "sharp_agree_pct": 99.22,
+        "bound_met": 114,
+        "bound_agree": 114,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "BlendATIS OOD (Llama)": {
+      "intent": {
+        "disputes": 143,
+        "all_agree": 141,
+        "all_agree_pct": 98.6,
+        "sharp_disputes": 56,
+        "sharp_agree": 56,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 46,
+        "bound_agree": 46,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "NLU++ Fold 0 (Llama)": {
+      "intent": {
+        "disputes": 122,
+        "all_agree": 117,
+        "all_agree_pct": 95.9,
+        "sharp_disputes": 19,
+        "sharp_agree": 18,
+        "sharp_agree_pct": 94.74,
+        "bound_met": 16,
+        "bound_agree": 16,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 33,
+        "all_agree": 32,
+        "all_agree_pct": 96.97,
+        "sharp_disputes": 8,
+        "sharp_agree": 8,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 8,
+        "bound_agree": 8,
+        "bound_agree_pct": 100.0
+      }
+    },
+    "NLU++ Fold 0 (Qwen2.5)": {
+      "intent": {
+        "disputes": 110,
+        "all_agree": 100,
+        "all_agree_pct": 90.91,
+        "sharp_disputes": 9,
+        "sharp_agree": 9,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 9,
+        "bound_agree": 9,
+        "bound_agree_pct": 100.0
+      },
+      "slot": {
+        "disputes": 37,
+        "all_agree": 33,
+        "all_agree_pct": 89.19,
+        "sharp_disputes": 7,
+        "sharp_agree": 7,
+        "sharp_agree_pct": 100.0,
+        "bound_met": 7,
+        "bound_agree": 7,
+        "bound_agree_pct": 100.0
+      }
+    }
+  },
+  "pooled": {
+    "disputes": 1821,
+    "all_agree": 1759,
+    "all_agree_pct": 96.6,
+    "sharp_disputes": 672,
+    "sharp_agree": 669,
+    "sharp_agree_pct": 99.55,
+    "bound_met": 587,
+    "bound_agree": 587,
+    "bound_agree_pct": 100.0
+  }
+}
