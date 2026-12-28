@@ -274,7 +274,7 @@ def eval_2xD_on_split(
     )
 
     i2idx = {lab: idx for idx, lab in enumerate(schema["intents"])}
-    t2idx = {tag: idx for idx, tag in enumerate(schema["bio_tags"])}
+    t2idx = {st: idx for idx, st in enumerate(schema["slot_types"])}
 
     def sc_d(preds: Dict[str, Dict[str, Any]], heads_obj: Any):
         crf_m = getattr(heads_obj, "crf", None)
@@ -605,6 +605,12 @@ def main() -> None:
             if sp_name in dg_hits_cache:
                 entry["mcnemar_DG_poe_vs_2xD"] = mcnemar_from_hits(dg_hits_cache[sp_name]["poe"], h2d)
                 entry["mcnemar_DG_full_vs_2xD"] = mcnemar_from_hits(dg_hits_cache[sp_name]["full"], h2d)
+                if intent_only:
+                    zo_idx = [k for k, r in enumerate(rows) if r.get("zero_overlap")]
+                    k3_idx = [k for k, r in enumerate(rows) if r.get("zero_overlap") and r.get("in_vocab", True) and len(set(r["intents"])) == 3]
+                    entry["mcnemar_zo_DG_poe_vs_2xD"] = mcnemar_from_hits([dg_hits_cache[sp_name]["poe"][k] for k in zo_idx], [h2d[k] for k in zo_idx])
+                    entry["mcnemar_zo_DG_full_vs_2xD"] = mcnemar_from_hits([dg_hits_cache[sp_name]["full"][k] for k in zo_idx], [h2d[k] for k in zo_idx])
+                    entry["mcnemar_k3_DG_full_vs_2xD"] = mcnemar_from_hits([dg_hits_cache[sp_name]["full"][k] for k in k3_idx], [h2d[k] for k in k3_idx])
             st3_splits[sp_name] = entry
             print(
                 f"  [MixSNIPS {sp_name}] 2xD={st_2d['poe']:.2f} (m1={st_2d['m1']:.2f}, m2={st_2d['m2']:.2f}, k={st_2d['kappa']:.3f}) "
