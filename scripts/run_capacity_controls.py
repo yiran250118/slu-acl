@@ -330,8 +330,8 @@ def main() -> None:
                 train_view_g(
                     model_name_or_path=args.model, train_rows=tr_f, dev_rows=None, schema=sch_f,
                     output_dir=d_out, device=device, seed=123, epochs=4, lr=2e-4,
-                    lora_r=16, lora_alpha=32, global_batch_size=32, micro_batch_size=16,
-                    max_tokens_per_microbatch=3600, augment=False, include_intent_list=False,
+                    lora_r=16, lora_alpha=32, global_batch_size=32, micro_batch_size=8,
+                    max_tokens_per_microbatch=2048, augment=False, include_intent_list=False,
                     allow_empty_intents=True,
                 )
                 print(f"  [NLU++ F{fold}] Trained vg_s123 in {(time.time()-tf0)/60:.1f} min", flush=True)
@@ -468,8 +468,8 @@ def main() -> None:
             train_view_g(
                 model_name_or_path=args.model, train_rows=sn_train, dev_rows=None, schema=sn_schema,
                 output_dir=sn_vg123_dir, device=device, seed=123, epochs=1, lr=2e-4,
-                lora_r=16, lora_alpha=32, global_batch_size=32, micro_batch_size=16,
-                max_tokens_per_microbatch=3600, augment=False, include_intent_list=False,
+                lora_r=16, lora_alpha=32, global_batch_size=32, micro_batch_size=8,
+                max_tokens_per_microbatch=2048, augment=False, include_intent_list=False,
                 allow_empty_intents=False,
             )
             print(f"  [MixSNIPS] Trained vg_s123 in {(time.time()-t2)/60:.1f} min", flush=True)
@@ -571,8 +571,8 @@ def main() -> None:
             train_view_d(
                 model_name_or_path=args.model, train_rows=sn_train, dev_rows=sn_eval["dev"][0], schema=sn_schema,
                 output_dir=sn_vd123_dir, device=device, seed=123, epochs=2, lr=1e-4, head_lr_multiplier=10.0,
-                lora_r=16, lora_alpha=32, global_batch_size=48, micro_batch_size=16,
-                max_tokens_per_microbatch=3600, head_type="crf", loss_mode="exact_nll",
+                lora_r=16, lora_alpha=32, global_batch_size=48, micro_batch_size=8,
+                max_tokens_per_microbatch=2048, head_type="crf", loss_mode="exact_nll",
                 schema_intent_bridge=True, allow_empty_intents=False,
             )
             print(f"  [MixSNIPS] Trained vd_s123 in {(time.time()-t3)/60:.1f} min", flush=True)
@@ -642,8 +642,8 @@ def main() -> None:
                     train_view_d(
                         model_name_or_path=args.model, train_rows=tr_f, dev_rows=None, schema=sch_f,
                         output_dir=d_out, device=device, seed=sd, epochs=5, lr=1e-4, head_lr_multiplier=10.0,
-                        lora_r=16, lora_alpha=32, global_batch_size=48, micro_batch_size=16,
-                        max_tokens_per_microbatch=3600, head_type="crf", loss_mode="exact_nll",
+                        lora_r=16, lora_alpha=32, global_batch_size=48, micro_batch_size=8,
+                        max_tokens_per_microbatch=2048, head_type="crf", loss_mode="exact_nll",
                         schema_intent_bridge=True, allow_empty_intents=True,
                     )
                     gc.collect()
