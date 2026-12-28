@@ -22,7 +22,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import torch
+import transformers
 from peft import PeftModel
+from scipy.stats import binomtest
+
+transformers.logging.set_verbosity_error()
 
 REPO_ROOT = Path("/content/slu-acl")
 if str(REPO_ROOT) not in sys.path:
@@ -57,7 +61,8 @@ def realized_gain(a_fus: float, a1: float, a2: float, a_or: float) -> float:
 def mcnemar_from_hits(a_hits: Sequence[int], b_hits: Sequence[int]) -> Dict[str, Any]:
     w = sum(1 for a, b in zip(a_hits, b_hits) if a == 1 and b == 0)
     l = sum(1 for a, b in zip(a_hits, b_hits) if a == 0 and b == 1)
-    return {"win": w, "loss": l, "p_value": float(mcnemar_exact(w, l))}
+    p = float(binomtest(min(w, l), w + l, 0.5, alternative="two-sided").pvalue) if (w + l) > 0 else 1.0
+    return {"win": w, "loss": l, "p_value": p}
 
 
 def poe_decide_record(rec: Dict[str, Any]) -> Tuple[List[str], List[List[Any]]]:
