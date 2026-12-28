@@ -21,7 +21,7 @@
 \maketitle
 
 \begin{abstract}
-Can two lightweight adapters sharing the same frozen language model make sufficiently different errors to improve joint multi-intent spoken language understanding? Holding pretrained weights and LoRA budget matched on a single 7B--8B LLM (17.9\,GiB memory), we pair two isolated rank-$16$ output factorizations: a parallel Two-Read Echo BIO-CRF tagger (View~D) trained with exact joint negative log-likelihood, and an autoregressive Slots-First JSON parser (View~G) backed lazily by a byte-level slot automaton. Across \texttt{Llama-3.1-8B} and \texttt{Qwen2.5-7B}, the two views exhibit moderate chance-corrected agreement ($\kappa{=}0.45$--$0.66$), cutting error agreement sharply relative to capacity-matched homogeneous ensembles while avoiding the generative degradation seen in shared adapters on MixATIS and \textsc{NLU++}. On disagreements, parameter-free \textbf{Margin PoE} (\textbf{CompPoE}) lifts joint accuracy by $+2.7$ points over the stronger view on 5-fold \textsc{NLU++} and $+2.5$--$3.0$ points on MixSNIPS. We explain \emph{when} complementarity translates into accuracy via exact rescue/overturn/recombination decomposition, prove that candidate-normalized linear pooling reduces identically to Margin PoE while unnormalized linear pooling matches confidence selection under an explicit margin-separation bound (99.6\% of sharp-margin disputes; 94--100\% of all Llama disputes), and characterize when optional blind subset verification helps under phrasing shift.
+Can two lightweight adapters sharing one frozen language model make sufficiently different errors to improve joint multi-intent spoken language understanding? Holding pretrained weights and LoRA budget fixed on a single 7B--8B LLM (17.9\,GiB memory), we pair two isolated rank-$16$ output factorizations: a parallel Two-Read Echo BIO-CRF tagger (View~D) trained with exact joint negative log-likelihood, and an autoregressive Slots-First JSON parser (View~G) backed lazily by a byte-level slot automaton. Across \texttt{Llama-3.1-8B} and \texttt{Qwen2.5-7B}, the two views exhibit moderate error agreement ($\kappa{=}0.48$--$0.66$), cutting error correlation sharply below capacity-matched homogeneous ensembles and outperforming them on 5-fold \textsc{NLU++} ($+1.36$ points vs.\ $2{\times}$View~G; unadjusted $p{=}0.024$, 5/5 folds), MixSNIPS Dev, and BlendSNIPS/BlendATIS OOD. Reconciling disagreements with parameter-free \textbf{Margin PoE} (\textbf{CompPoE}) lifts joint accuracy by $+2.7$ points over the stronger view on \textsc{NLU++} and $+2.5$--$3.0$ points on MixSNIPS. We explain \emph{when} complementarity translates into accuracy via exact rescue/overturn/recombination decomposition, prove exact equivalence and saturation-separation conditions linking linear pooling, confidence selection, and Margin PoE on two-candidate disputes, and map when optional blind subset verification helps under phrasing shift.
 \end{abstract}
 
 \section{Introduction}
@@ -69,7 +69,7 @@ Echo Embeddings \citep{springer-etal-2025-echo} recover bidirectional context in
 \subsection{Single-Backbone Dual-Adapter Isolation}
 \label{sec:backbone}
 
-Given a word-tokenized utterance $x = (w_1, \dots, w_N)$, intent inventory $\mathcal{I}$, and slot types $\mathcal{T}$ defining legal BIO tags $\mathcal{S}$ ($|\mathcal{S}|{=}2|\mathcal{T}|{+}1$), joint multi-intent SLU predicts $y = (I, S)$ with $I \subseteq \mathcal{I}$ and $S \in \mathcal{S}^N$. \textbf{CompPoE} (Figure~\ref{fig:arch}) freezes the pretrained LLM $W_0$ in \texttt{bfloat16} and attaches two isolated rank-$16$ LoRA adapters \citep{hu-etal-2022-lora} across all attention and MLP projections (\texttt{LoRA-D} and \texttt{LoRA-G}, totaling 83.9M LoRA parameters on Llama and 80.7M on Qwen2.5, plus a 0.36--0.70M BIO-CRF head). Switching PEFT adapters takes 21.6\,ms at single-model memory (17.9\,GiB) while keeping View~G insulated from cross-task interference (\S\ref{sec:ablations}).
+Given a word-tokenized utterance $x = (w_1, \dots, w_N)$, intent inventory $\mathcal{I}$, and slot types $\mathcal{T}$ defining legal BIO tags $\mathcal{S}$ ($|\mathcal{S}|{=}2|\mathcal{T}|{+}1$), joint multi-intent SLU predicts $y = (I, S)$ with $I \subseteq \mathcal{I}$ and $S \in \mathcal{S}^N$. \textbf{CompPoE} (Figure~\ref{fig:arch}) freezes the pretrained LLM $W_0$ in \texttt{bfloat16} and attaches two isolated rank-$16$ LoRA adapters \citep{hu-etal-2022-lora} across all attention and MLP projections (\texttt{LoRA-D} and \texttt{LoRA-G}, totaling 83.9M LoRA parameters on Llama and 80.7M on Qwen2.5, plus a 0.36--0.70M BIO-CRF head). Switching parameter-efficient fine-tuning (PEFT) adapters takes 21.6\,ms at single-model memory (17.9\,GiB) while keeping View~G insulated from cross-task interference (\S\ref{sec:ablations}).
 
 \subsection{View~D: Two-Read Echo BIO-CRF Tagger}
 \label{sec:viewd}
@@ -101,13 +101,13 @@ equivalently picking $u_D$ iff $\Delta_D = \ell_D(u_D) - \ell_D(u_G) > \Delta_G 
 
 \paragraph{Proposition 1 (Normalized Equivalence vs.\ Unnormalized Saturation).}
 View~D (Bernoulli/CRF) and View~G (token-sequence score) live in incomparable probability spaces. Let $A_e = \exp\ell_e(u_e)$ be expert $e$'s self-score and $Z_e^{\text{pair}} = \exp\ell_e(u_D) + \exp\ell_e(u_G)$ its pairwise score mass on $\{u_D, u_G\}$ (with fixed tie-break toward View~G).
-\noindent\textbf{(1)}~\emph{Candidate-normalized linear pooling} defines $q_e(u_D) = \exp\ell_e(u_D)/Z_e^{\text{pair}} = \sigma(\ell_e(u_D){-}\ell_e(u_G))$ and selects $u_D$ iff
+\noindent\textbf{(1)}~\emph{Candidate-normalized linear pooling} defines $q_e(u_D) = \exp\ell_e(u_D)/Z_e^{\text{pair}} = \sigma(\ell_e(u_D){-}\ell_e(u_G))$ and, on equal-weight two-candidate disputes, selects $u_D$ iff
 \begin{align}
 &\tfrac{1}{2}\big[q_D(u_D)+q_G(u_D)\big] > \tfrac{1}{2} \nonumber \\
 &\qquad\iff \sigma(\Delta_D) > \sigma(\Delta_G) \iff \Delta_D > \Delta_G,
 \label{eq:equiv}
 \end{align}
-which is \emph{mathematically identical} to equal-weight Margin PoE (Eq.~\eqref{eq:poe}), cancelling $Z_D^{\text{pair}}$ and $Z_G^{\text{pair}}$.
+which is \emph{mathematically identical} to equal-weight Margin PoE (Eq.~\eqref{eq:poe}), cancelling $Z_D^{\text{pair}}$ and $Z_G^{\text{pair}}$ (this equivalence is specific to equal-weight binary disputes and does not generally hold for $\lambda{\neq}1$ or $\ge 3$ candidates).
 
 \noindent\textbf{(2)}~\emph{Unnormalized linear pooling} ($\arg\max_u \tfrac{1}{2}[\exp\ell_D(u){+}\exp\ell_G(u)]$) instead selects $u_D$ iff
 \begin{align}
@@ -115,8 +115,7 @@ Z_D^{\text{pair}}\tanh(\Delta_D / 2) &> Z_G^{\text{pair}}\tanh(\Delta_G / 2) \no
 \iff A_D(1{-}e^{-\Delta_D}) &> A_G(1{-}e^{-\Delta_G}).
 \label{eq:sat}
 \end{align}
-Whenever both margins are sharp ($\Delta_D, \Delta_G \ge m > 0$) and the self-score ratio satisfies $\max(A_D, A_G)/\min(A_D, A_G) > (1{-}e^{-m})^{-1}$ (e.g., $>1.019$ at $m{=}4$, a $1.9\%$ relative gap), the factor $(1{-}e^{-\Delta_e}) \in [1{-}e^{-m}, 1)$ cannot reverse the order of $A_D$ and $A_G$, so Eq.~\eqref{eq:sat} is \emph{guaranteed} to make the identical decision as \emph{confidence-based selection} ($\arg\max_e A_e$).
-Across all 14 cross-score dispute sets in Appendix Table~\ref{tab:app-prop1}, this bound holds with \textbf{587/587 (100.0\%)} agreement, all sharp-margin ($\Delta{\ge}4$) disputes agree on \textbf{669/672 (99.6\%)}, and unconditional agreement reaches \textbf{94.0--100.0\%} on Llama (\S\ref{sec:controls}).
+Whenever both margins are sharp ($\Delta_D, \Delta_G \ge m > 0$) and $\max(A_D, A_G)/\min(A_D, A_G) > (1{-}e^{-m})^{-1}$ ($>1.019$ at $m{=}4$, a $1.9\%$ gap), $(1{-}e^{-\Delta_e}) \in [1{-}e^{-m}, 1)$ cannot reverse $A_D$ vs.\ $A_G$, so Eq.~\eqref{eq:sat} must match \emph{confidence-based selection} ($\arg\max_e A_e$). On our archived 14-set dispute suite (Table~\ref{tab:app-prop1}), this sufficient bound covers \textbf{587/1,821 (32.2\%)} of disputes and \textbf{587/672 (87.4\%)} of sharp ($\Delta{\ge}4$) disputes with \textbf{100.0\%} agreement, while \textbf{82/85 (96.5\%)} of remaining sharp disputes also agree (\S\ref{sec:controls}).
 
 \paragraph{Optional Blind Subset Consensus Verification.}
 Under OOD phrasing shift, View~G frequently stops early on $K{=}3$ utterances, producing strict subsets $I_G \subsetneq I_D$ where high closing-bracket confidence inflates $\Delta_G$ and overrides View~D in Eq.~\eqref{eq:poe}. Conversely, unconditionally accepting View~D on strict subsets (\texttt{Subset Always-D}) propagates View~D's false positives in-domain and on dense dialogues. As a threshold-free middle ground, \textbf{CompPoE (Full)} optionally runs blind exact-$|I_D|$ consensus whenever $I_G \subsetneq I_D$: holding $S_G$ fixed, View~G decodes under the intent-array prefix automaton (valid schema labels, no duplicates, and closing bracket suppressed until $|I_D|$ labels are emitted; Appendix~\ref{app:impl}) to obtain $I_G^{(|I_D|)}$, accepting $I_D$ upon exact agreement and falling back to $\hat{I}_{\text{PoE}}$ otherwise:
@@ -136,8 +135,8 @@ A fast \textbf{Prefix-KV} variant fixes $S_G$ and $I_G$ and scores unseen candid
 \label{sec:setup}
 
 We evaluate one unified \textbf{Two-Read Echo BIO-CRF} setup (zero data augmentation) on both \texttt{Llama-3.1-8B-Instruct} and \texttt{Qwen2.5-7B-Instruct} across four regimes (split details and evaluation protocols in Appendix~\ref{app:impl}):
-(1)~\textbf{\textsc{NLU++}} \citep{casanueva-etal-2022-nlu}, realistic 62-intent Banking/Hotels dialogue including empty ($K{=}0$) turns via pooled 5-fold cross-validation ($n{=}3{,}077$ word-aligned turns);
-(2)~\textbf{MixSNIPS and MixATIS} \citep{qin-etal-2020-agif,yin-etal-2025-eclm} (OA, Slot F1, Intent Accuracy);
+(1)~\textbf{\textsc{NLU++}} \citep{casanueva-etal-2022-nlu}, realistic 62-intent Banking/Hotels dialogue including empty ($K{=}0$) turns via pooled 5-fold out-of-fold (OOF) cross-validation ($n{=}3{,}077$ word-aligned turns);
+(2)~\textbf{MixSNIPS and MixATIS} \citep{qin-etal-2020-agif,yin-etal-2025-eclm} reporting OA, Slot F1 (SF1), and Intent Accuracy (IA);
 (3)~\textbf{Unseen Two-Clause Holdouts} pairing held-out single-intent test clauses disjoint from training ($n{=}333$ SNIPS, $210$ ATIS; \citealp{chen-2019-jointbert}) for \emph{joint} slot+intent OOD; and
 (4)~\textbf{BlendX} \citep{yoon-etal-2024-blendx} phrasing-shift blends (All, Zero-Overlap, and in-vocabulary $K{=}3$; note BlendX provides intent labels without gold slots).
 
@@ -221,11 +220,11 @@ CompPoE (without Verify) & \textbf{85.76} & \textbf{86.72} & 97.19 & \textbf{97.
 \textbf{CompPoE (Full)} & \textbf{85.76} & 86.54 & 97.19 & 96.91 & 86.17 & 56.16 & 90.75 & 82.25 \\
 \bottomrule
 \end{tabular}
-\caption{\textbf{In-domain MixSNIPS and MixATIS results ($\uparrow$).} All \textbf{CompPoE} rows across both backbones use the identical unified Two-Read Echo BIO-CRF head without augmentation. Bold marks the best result within each block.}
+\caption{\textbf{In-domain MixSNIPS and MixATIS results ($\uparrow$).} All \textbf{CompPoE} rows across both backbones use the identical unified Two-Read Echo BIO-CRF head without augmentation; MISCA Dev/Test numbers reproduce the official implementation (matching published 1-decimal Test OA 86.2/59.1). Linear Pooling denotes unnormalized Mixture-of-Experts (MoE). Bold marks the best result within each block.}
 \label{tab:main}
 \end{table*}
 
-Table~\ref{tab:main} summarizes in-domain performance. On \textbf{MixSNIPS}, \textbf{Margin PoE (w/o Verify)} improves significantly over both views on both backbones---\textbf{86.49\% Test OA} on Llama ($+2.45$\,pp over View~G; 86.45\%, $109{:}56$, $p{=}4.5{\times}10^{-5}$ in the Table~\ref{tab:mech} paired archive) and \textbf{86.72\%} on Qwen2.5 ($+2.95$\,pp over stronger View~D, $p{=}4.2{\times}10^{-13}$; $+3.05$\,pp over View~G, $p{=}8.9{\times}10^{-8}$), also outperforming linear pooling on both backbones ($p{=}0.024$) and matching full-fine-tuned ECLM at ${\sim}1\%$ trainable parameters. \textbf{CompPoE (Full)} tracks closely at 86.31\% Llama ($p{=}1.4{\times}10^{-4}$ vs.\ View~G) and 86.54\% Qwen2.5 ($p{=}7.5{\times}10^{-7}$ vs.\ View~G).
+Table~\ref{tab:main} summarizes in-domain performance. On \textbf{MixSNIPS}, \textbf{Margin PoE (w/o Verify)} improves significantly over both views on both backbones---\textbf{86.49\% Test OA} on Llama ($+2.45$\,pp over View~G; paired archive $p{=}4.5{\times}10^{-5}$) and \textbf{86.72\%} on Qwen2.5 ($+2.95$\,pp over stronger View~D, $p{=}4.2{\times}10^{-13}$), outperforming linear pooling on both backbones ($p{=}0.024$) and matching full-fine-tuned ECLM at ${\sim}1\%$ trainable parameters. \textbf{CompPoE (Full)} tracks closely at 86.31\% Llama and 86.54\% Qwen2.5 (Table~\ref{tab:app-mcnemar}).
 
 On \textbf{MixATIS}, however, an 11.1-point gap separates View~G from View~D on Llama (6.8 points on Qwen2.5, compounded by 13.0\% OOV \texttt{atis\_day\_name} test turns). Llama \textbf{CompPoE (Full)} reaches \textbf{59.90\% Test OA} (beating capacity-matched \texttt{ECLM-8B} by $+6.6$\,pp, with no significant difference vs.\ View~G or linear pooling), whereas Qwen2.5 Margin PoE trails standalone View~G slightly (56.52\% vs.\ 57.00\%). Section~\ref{sec:controls} traces this contrast directly to asymmetric unique-win supply paired with a net arbitration deficit that only cross-view recombination turns positive. Across both benchmarks, subset verification triggers on at most 1.3\% of in-domain turns.
 
@@ -282,28 +281,27 @@ Adding blind subset consensus verification (Eq.~\eqref{eq:verify}) recovers most
 \centering
 \small
 \renewcommand{\arraystretch}{0.90}
-\setlength{\tabcolsep}{4.0pt}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}l ccccc c@{}}
+\setlength{\tabcolsep}{6.0pt}
+\begin{tabular}{@{}l ccccc@{}}
 \toprule
-\textbf{Benchmark (\texttt{Llama-3.1-8B} BIO-CRF)} & \textbf{Rerank-G} & \textbf{Self-Conf} & \textbf{Dev-Cal} & \textbf{Lin.\ Pool} & \textbf{Margin PoE} & \textbf{Lin.$=$Conf.\ (All / Sharp)} \\
+\textbf{Benchmark (\texttt{Llama-3.1-8B} BIO-CRF)} & \textbf{Rerank-G} & \textbf{Self-Conf} & \textbf{Dev-Cal} & \textbf{Lin.\ Pool} & \textbf{Margin PoE} \\
 \midrule
-\textsc{NLU++} 5-Fold OOF ($n{=}3{,}077$) & 70.82$^\dagger$ & 71.60$^\dagger$ & -- & 72.41 & \textbf{72.60} & 95.9\% / 94.7\% (Fold~0 Int.) \\
-MixSNIPS Test ($n{=}2{,}199$) & 84.27$^\dagger$ & 85.86$^\dagger$ & 86.27 & 85.90$^\dagger$ & \textbf{86.45} & 100.0\% / 100.0\% (Int.) \\
-BlendSNIPS All (IA, $n{=}2{,}615$) & 92.16$^\dagger$ & 93.46$^\dagger$ & 92.62 & 93.65 & \textbf{94.00} & 98.9\% / 100.0\% (Int.) \\
-MixATIS Test ($n{=}828$) & 59.54 & 59.90 & 58.82 & \textbf{60.02} & 59.90 & 98.8\% / 100.0\% (Int.) \\
-BlendATIS All (IA, $n{=}1{,}125$) & 70.22$^\dagger$ & 74.40 & 70.93 & \textbf{74.49} & 73.51 & 98.6\% / 100.0\% (Int.) \\
+\textsc{NLU++} 5-Fold OOF ($n{=}3{,}077$) & 70.82$^\dagger$ & 71.60$^\dagger$ & -- & 72.41 & \textbf{72.60} \\
+MixSNIPS Test ($n{=}2{,}199$) & 84.27$^\dagger$ & 85.86$^\dagger$ & 86.27 & 85.90$^\dagger$ & \textbf{86.45} \\
+BlendSNIPS All (IA, $n{=}2{,}615$) & 92.16$^\dagger$ & 93.46$^\dagger$ & 92.62 & 93.65 & \textbf{94.00} \\
+MixATIS Test ($n{=}828$) & 59.54 & 59.90 & 58.82 & \textbf{60.02} & 59.90 \\
+BlendATIS All (IA, $n{=}1{,}125$) & 70.22$^\dagger$ & 74.40 & 70.93 & \textbf{74.49} & 73.51 \\
 \bottomrule
-\end{tabular}}
-\caption{\textbf{Reconciliation rules and Proposition~1 empirical verification (\texttt{Llama-3.1-8B} BIO-CRF paired archive).} $^\dagger$Margin PoE significantly outperforms baseline ($p{\le}0.043$). \texttt{Dev-Cal} tunes scalar temperature weights on Dev (omitted on \textsc{NLU++}, which has no separate dev split). Candidate-normalized linear pooling matches Margin PoE with 0.00\% difference everywhere; \texttt{Lin.$=$Conf.} reports unnormalized linear pooling agreement with \texttt{Self-Conf} on all vs.\ sharp-margin ($\Delta_D,\Delta_G{\ge}4$) intent disputes (full 14-set breakdown including slots and Qwen2.5 in Table~\ref{tab:app-prop1}; MixATIS architecture ablations in Table~\ref{tab:app-arch-ablation}).}
+\end{tabular}
+\caption{\textbf{Reconciliation rules on the paired \texttt{Llama-3.1-8B} BIO-CRF archive.} $^\dagger$Margin PoE significantly outperforms baseline ($p{\le}0.043$). \texttt{Dev-Cal} tunes scalar weights on Dev (omitted on \textsc{NLU++}). Candidate-normalized linear pooling matches Margin PoE everywhere (0.00\% gap); Proposition~1 Part (2) saturation audit on the archived 14-set cross-score dispute suite appears in Table~\ref{tab:app-prop1} (MixATIS architecture ablations in Table~\ref{tab:app-arch-ablation}).}
 \label{tab:mech}
 \end{table*}
 
 \begin{table}[t]
 \centering
 \small
-\renewcommand{\arraystretch}{0.90}
-\setlength{\tabcolsep}{3.0pt}
+\renewcommand{\arraystretch}{0.87}
+\setlength{\tabcolsep}{2.8pt}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}l cccc c@{}}
 \toprule
@@ -313,68 +311,78 @@ BlendATIS All (IA, $n{=}1{,}125$) & 70.22$^\dagger$ & 74.40 & 70.93 & \textbf{74
 $2{\times}$View~D (Homog.) & 81.69 & 50.72 & 65.24 & 73.69 & .896 \\
 $2{\times}$View~G (Homog.) & 86.03 & 59.54 & 70.95 & 71.38 & .861 \\
 Shared $r{=}32$ (D+G) & 85.11 & 57.13 & \textbf{71.90} & 76.09 & .721 \\
-\textbf{Isolated $2{\times}r{=}16$} & \textbf{87.35} & \textbf{59.90} & 69.05 & \textbf{76.98} & \textbf{.655} \\
+Isolated $2{\times}r{=}16$ (PoE) & \textbf{87.48} & \textbf{59.90} & 68.57 & 73.51 & \textbf{.655} \\
+\textbf{Isolated $2{\times}r{=}16$ (Full)} & 87.35 & \textbf{59.90} & 69.05 & \textbf{76.98} & \textbf{.655} \\
 \midrule
-\textbf{(b) \textsc{NLU++} Fold~0} & \textbf{OA} & \textbf{SF1} & \textbf{IA} & \textbf{View 1/2} & \textbf{$\kappa\downarrow$} \\
+\multicolumn{6}{@{}l}{\emph{(b) MixSNIPS Homogeneous vs.\ Heterogeneous (\texttt{Llama-3.1-8B})}} \\
+$2{\times}$View~D (Homog.) & 84.03 & 84.49 & 84.38 & 92.24 & .669 \\
+$2{\times}$View~G (Homog.) & 84.44 & 85.68 & 84.08 & 92.54 & .698 \\
+Isolated $2{\times}r{=}16$ (PoE) & \textbf{86.03}$^\ddagger$ & \textbf{86.54}$^\dagger$ & \textbf{85.59} & 93.84$^\ddagger$ & \textbf{.478} \\
+\textbf{Isolated $2{\times}r{=}16$ (Full)} & \textbf{86.03}$^\ddagger$ & 86.36$^\dagger$ & \textbf{85.59} & \textbf{94.26}$^\ddagger$ & \textbf{.478} \\
+\midrule
+\textbf{(c) \textsc{NLU++} Controls} & \textbf{OA} & \textbf{SF1} & \textbf{IA} & \textbf{View 1/2} & \textbf{$\kappa\downarrow$} \\
+\multicolumn{6}{@{}l}{\emph{Full 5-Fold CV ($n{=}3{,}077$, 5/5 Folds Won by Isolated \texttt{D+G})}} \\
+$2{\times}$View~G (Homog.) & 71.24 & \textbf{84.97} & 79.01 & 69.8/70.0 & .766 \\
+\textbf{Isolated $2{\times}r{=}16$ (PoE)} & \textbf{72.60}$^*$ & 84.78 & \textbf{81.02} & 65.1/69.9 & \textbf{.530} \\
+\multicolumn{6}{@{}l}{\emph{Fold~0 Isolation Control ($n{=}611$)}} \\
 $2{\times}$View~D (Homog.) & 64.48 & 80.49 & 73.16 & 62.7/63.8 & .715 \\
-$2{\times}$View~G (Homog.) & 69.23 & \textbf{85.03} & 76.76 & 69.2/68.1 & .753 \\
 Shared $r{=}32$ (D+G) & \textbf{70.21} & 82.02 & \textbf{78.07} & 66.8/59.6 & \textbf{.510} \\
-\textbf{Isolated $2{\times}r{=}16$} & 69.72 & 83.85 & \textbf{78.07} & 62.7/69.2 & .528 \\
+Isolated $2{\times}r{=}16$ (PoE) & 69.72 & \textbf{83.85} & \textbf{78.07} & 62.7/69.2 & .528 \\
 \bottomrule
 \end{tabular}}
-\caption{\textbf{Capacity-matched diversity and isolation controls ($83.9$M LoRA parity, unified BIO-CRF; $2{\times}$D/$2{\times}$G pair seeds $42,123$).} \textbf{(a)}~MixATIS ($\kappa$ on BlendATIS All; Test $\kappa$: .821 $2{\times}$D, .873 $2{\times}$G, .744 Shared, \textbf{.659} Isolated). \textbf{(b)}~\textsc{NLU++} Fold~0 ($n{=}611$, \texttt{View 1/2} = constituent OAs): heterogeneous \texttt{D+G} cuts $\kappa$ by ${\approx}0.20$; Shared $r{=}32$ lifts View~D ($+4.1$\,pp) but degrades View~G ($-9.7$\,pp; Oracle Union 74.6\% vs.\ \textbf{76.6\%} Isolated).}
+\caption{\textbf{Capacity-matched controls across all three benchmarks ($83.9$M LoRA, \texttt{Llama-3.1-8B} BIO-CRF; $2{\times}$D/$2{\times}$G pair seeds $42,123$ under Margin PoE).} \textbf{(a)}~MixATIS (BlendATIS $\kappa$; Test $\kappa$: .821/.873/.744/\textbf{.659}). \textbf{(b)}~MixSNIPS (BlendSNIPS $\kappa$; Test $\kappa$: .693/.737/\textbf{.566}): $^\dagger$beats $2{\times}$D ($p{\le}9.8{\times}10^{-6}$); $^\ddagger$beats both ($p{\le}1.7{\times}10^{-3}$). \textbf{(c)}~\textsc{NLU++} 5-fold ($^*$unadjusted $p{=}0.0239$ vs.\ $2{\times}$G, 5/5 folds) and Fold~0 isolation (Shared $r{=}32$ drops View~G $-9.7$\,pp; Oracle 74.6\% vs.\ \textbf{76.6\%}; paired counts in Table~\ref{tab:app-ctrl-mcnemar}).}
 \label{tab:controls}
 \end{table}
 
 \paragraph{When Does Complementarity Translate into Accuracy?}
-Decomposing exact integer OA difference over View~G into $\Delta_{\text{OA}} = (N_{\text{rescued}} - N_{\text{broken}} + N_{\text{recombined}}) / N$ (disjoint counts: D-only rescued, G-only overturned, and neither-correct frames repaired by cross-view slot/intent recombination) reveals a two-factor mechanism:
+Decomposing exact integer OA difference over View~G into $\Delta_{\text{OA}} = (N_{\text{rescued}} - N_{\text{broken}} + N_{\text{recombined}}) / N$ (disjoint counts: D-only rescued, G-only overturned, and neither-correct frames repaired by cross-view recombination) reveals a two-factor mechanism:
 \begin{itemize}\setlength{\itemsep}{1.0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1.5pt}
-\item \textbf{MixATIS ($n{=}828$):} View~D uniquely solves only \textbf{25} turns vs.\ \textbf{117} for View~G (Table~\ref{tab:main}; 116 in the Table~\ref{tab:mech} archive). Margin PoE rescues \textbf{24/25 (96.0\%)} yet overturns \textbf{29} View~G wins, leaving a \textbf{$-5$ ($-0.60$\,pp) arbitration deficit}. Cross-view recombination adds \textbf{$+8$ ($+0.97$\,pp)} wins, netting $+3$ ($+0.36$\,pp)---so MixATIS stalls from \emph{both} asymmetric supply and arbitration loss, with recombination alone keeping net gain positive.
-\item \textbf{\textsc{NLU++} ($n{=}3{,}077$) and MixSNIPS ($n{=}2{,}199$):} View~D supplies a large unique-win pool---244 on \textsc{NLU++} (187 rescued, 115 overturned $\to +72$ arbitration, $+12$ recombined $\to \mathbf{+84}$, $+2.73$\,pp) and 119 on the paired MixSNIPS archive (109 rescued, 56 overturned, 0 recombined $\to \mathbf{+53}$, $+2.41$\,pp; Table~\ref{tab:main} adds 1 tie-break turn, $+54$ / $+2.45$\,pp)---so symmetric arbitration drives large net gains.
+\item \textbf{MixATIS ($n{=}828$):} View~D uniquely solves only \textbf{25} turns vs.\ \textbf{117} for View~G. Margin PoE rescues \textbf{24/25 (96.0\%)} yet overturns \textbf{29/117 (24.8\%)} View~G wins, leaving a \textbf{$-5$ ($-0.60$\,pp) arbitration deficit}. Cross-view recombination adds \textbf{$+8$ ($+0.97$\,pp)} wins, netting $+3$ ($+0.36$\,pp)---showing high rescue accuracy cannot offset scarce unique-win supply without recombination.
+\item \textbf{\textsc{NLU++} ($n{=}3{,}077$) and MixSNIPS ($n{=}2{,}199$):} View~D supplies a large unique-win pool---244 on \textsc{NLU++} (187 rescued [76.6\%], 115/392 [29.3\%] overturned, $+12$ recombined $\to \mathbf{+84}$, $+2.73$\,pp) and 119 on the MixSNIPS archive (109 rescued [91.6\%], 56/142 [39.4\%] overturned $\to \mathbf{+53}$, $+2.41$\,pp)---so symmetric arbitration drives large net gains.
 \end{itemize}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.82\textwidth]{figures/fig3_operating_regimes.pdf}
-\caption{\textbf{Operating regimes and weight sensitivity.} \textbf{(a)}~Mixed ID/OOD traffic (Qwen2.5 MixSNIPS Test + BlendSNIPS ZO, 0--100\% OOD share): Margin PoE leads below $\approx 24.3\%$ OOD, \textbf{CompPoE (Full)} leads in the 24.3--31.6\% band and achieves the lowest worst-case regret (0.39\,pp), and \texttt{Subset Always-D} leads above 31.6\% while incurring ID and \textsc{NLU++} regressions (Table~\ref{tab:app-ver-ablation}). \textbf{(b)}~Weight sweep $\ell_D + \lambda\ell_G$: parameter-free $\lambda{=}1$ peaks on MixSNIPS/BlendSNIPS and balances MixATIS ID vs.\ BlendATIS OOD.}
+\includegraphics[width=0.96\textwidth]{figures/fig3_operating_regimes.pdf}
+\caption{\textbf{Operating regimes and weight sensitivity.} \textbf{(a)}~Mixed ID/OOD stream (Qwen2.5 MixSNIPS Test + BlendSNIPS ZO; exact IA endpoints in Table~\ref{tab:app-ver-ablation}): Margin PoE leads below $24.3\%$ OOD, \textbf{CompPoE (Full)} leads in 24.3--31.6\% with lowest worst-case regret (0.39\,pp), and \texttt{Subset Always-D} leads above 31.6\% at the cost of ID and \textsc{NLU++} drops. \textbf{(b)}~Weight sweep $\ell_D + \lambda\ell_G$: equal weight $\lambda{=}1$ peaks on MixSNIPS/BlendSNIPS and balances MixATIS ID vs.\ BlendATIS OOD.}
 \label{fig:regimes}
 \end{figure*}
 
 \paragraph{Reconciliation Rules and Saturation Separation.}
-Table~\ref{tab:mech} compares reconciliation mechanisms on unified Llama BIO-CRF. Parameter-free \textbf{Margin PoE} outperforms generator-only reranking on 4/5 splits ($p{\le}1.1{\times}10^{-3}$) and confidence-based selection on \textsc{NLU++}, MixSNIPS, and BlendSNIPS ($p{\le}0.041$). Fitting a dev-set temperature (\texttt{Dev-Cal}) overfits in-domain scales and drops $-1.08$ to $-2.58$\,pp under shift (MixATIS Test 58.82\%, BlendATIS 70.93\%).
+Table~\ref{tab:mech} compares reconciliation rules on the paired Llama BIO-CRF archive. \textbf{Margin PoE} beats generator-only reranking on 4/5 splits ($p{\le}1.1{\times}10^{-3}$) and confidence selection on \textsc{NLU++}, MixSNIPS, and BlendSNIPS ($p{\le}0.041$), while \texttt{Dev-Cal} overfits ID scales and drops $-1.38$--$2.58$\,pp under OOD shift ($-1.08$\,pp MixATIS Test).
 
-Testing \textbf{Proposition~1} across all 14 cross-score dispute sets (Table~\ref{tab:app-prop1}) confirms both predictions: (i)~candidate-normalized linear pooling matches Margin PoE with \textbf{0.00\% discrepancy}; and (ii)~unnormalized linear pooling agrees with \texttt{Self-Conf} on \textbf{587/587 (100.0\%)} of disputes meeting the $m{=}4$ separation bound, \textbf{669/672 (99.6\%)} of all sharp-margin ($\Delta{\ge}4$) disputes, and \textbf{95.1--100.0\%} of all Llama intent disputes (\textbf{94.0--99.0\%} slots; 90.9\%/89.2\% on Qwen \textsc{NLU++}), mirroring Table~\ref{tab:mech} where \texttt{Lin.\ Pool} tracks \texttt{Self-Conf} within 0.12\,pp on MixATIS and 0.09\,pp on BlendATIS. On BlendATIS OOD, saturating $\tanh(\Delta/2)\approx 1$ dampens View~G's extreme premature-stopping margins; on MixSNIPS and \textsc{NLU++}, cancelling cross-space partition scales favors Margin PoE.
+Testing \textbf{Proposition~1} clarifies how linear pooling compares to Margin PoE: candidate-normalized linear pooling matches Margin PoE identically (\textbf{0.00\%} gap), while on the archived 14-set dispute suite (Table~\ref{tab:app-prop1}), unnormalized linear pooling agrees with \texttt{Self-Conf} on \textbf{587/587 (100.0\%)} of bound-meeting disputes, \textbf{82/85 (96.5\%)} of sharp disputes outside the bound, and \textbf{96.6\%} overall (tracking \texttt{Self-Conf} within 0.19\,pp in Table~\ref{tab:mech}). Margin PoE and Linear Pooling thus trade off by regime: saturating $\tanh(\Delta/2){\approx}1$ dampens View~G's premature-stopping margins on BlendATIS OOD (favoring linear pooling), whereas cancelling incomparable scales favors Margin PoE on MixSNIPS and \textsc{NLU++}.
 
 \paragraph{Architecture, Prompt Symmetry, and Capacity Controls.}
-Appendix Table~\ref{tab:app-arch-ablation} confirms our design choices on MixATIS: Two-Read Echo outperforms Single-Read Causal ($+21.2$\,pp Dev, $+9.1$\,pp Unseen); omitting View~D's rotated intent inventory (BIO-CRF) preserves full complementarity (60.14\% Test, 83.50\% Bl.\ IV), while adding that list to View~G still leaves 95.5\% under-prediction on BlendATIS $K{=}3$ (Appendix~\ref{app:perseed}); slots-first JSON lifts Unseen OA by $+5.2$\,pp with $3{\times}$ fewer repairs (trading $-0.85$\,pp Test OA vs.\ intents-first).
+Appendix Table~\ref{tab:app-arch-ablation} validates design choices on MixATIS: Two-Read Echo beats Single-Read Causal ($+21.2$\,pp Dev, $+9.1$\,pp Unseen); omitting View~D's intent list preserves complementarity (60.14\% Test, 83.50\% BlendATIS IV), while adding it to View~G leaves 95.5\% $K{=}3$ under-prediction; slots-first JSON lifts Unseen OA ($+5.2$\,pp, $3{\times}$ fewer Unseen repairs: 7 vs.\ 21) while trading $-0.85$\,pp Test OA vs.\ intents-first (60.39\%).
 
-Table~\ref{tab:controls} holds LoRA budget constant at 83.9M parameters. On both MixATIS and \textsc{NLU++} Fold~0, heterogeneous \texttt{D+G} cuts error agreement sharply vs.\ two-seed homogeneous ensembles ($\kappa{=}0.655$ vs.\ $0.861$--$0.896$ BlendATIS; $0.528$ vs.\ $0.715$--$0.753$ \textsc{NLU++}), outperforms $2{\times}$D/$2{\times}$G by $+3.3$--$5.6$\,pp on BlendATIS and $+1.3$--$4.9$\,pp IA on \textsc{NLU++}, and edges $2{\times}$G in single-split OA by 3 turns each (directional; $2{\times}$G adds 0.0\,pp OA over View~G on \textsc{NLU++}). Against Shared $r{=}32$, Isolated $2{\times}r{=}16$ leads MixATIS Test ($+2.77$\,pp) and BlendATIS All, whereas on \textsc{NLU++} Fold~0 Shared $r{=}32$ lifts View~D ($+4.1$\,pp) while severely degrading View~G ($-9.7$\,pp), yielding slightly higher Fold-0 OA (70.21\% vs.\ 69.72\%) but lower Slot F1 (82.02\% vs.\ 83.85\%) and Oracle Union (74.6\% vs.\ 76.6\%). Adapter isolation thus protects generative parsing from multi-task interference in both controls.
+Table~\ref{tab:controls} holds LoRA budget constant at 83.9M parameters across all three benchmarks (paired \textsc{NLU++}/MixSNIPS McNemar details in Table~\ref{tab:app-ctrl-mcnemar}). Heterogeneous \texttt{D+G} cuts $\kappa$ by $0.17$--$0.24$ vs.\ two-seed homogeneous ensembles on all main ID and BlendX benchmarks (MixSNIPS Unseen is near parity vs.\ $2{\times}$D). On 5-fold \textsc{NLU++} ($n{=}3{,}077$), pairing a 4.8-point weaker View~D with View~G lowers double-fault rate ($25.2\%{\to}22.2\%$) and beats $2{\times}$View~G across 5/5 folds ($+1.36$\,pp, unadjusted $p{=}0.0239$; Multi OA $+2.0$\,pp, $K{=}0$ IA $+3.3$\,pp). On MixSNIPS, pure \texttt{Isolated (PoE)} beats both $2{\times}$D and $2{\times}$G on Dev ($p{\le}1.7{\times}10^{-3}$) and BlendSNIPS All/ZO ($p{\le}5.1{\times}10^{-4}$; \texttt{Full} $p{\le}1.1{\times}10^{-5}$), and beats $2{\times}$D on Test ($p{=}1.4{\times}10^{-6}$; directional $+0.86$\,pp vs.\ $2{\times}$G, $p{=}0.121$). On MixATIS, \texttt{Isolated (PoE)} leads Dev/Test while BlendATIS gains over $2{\times}$D rely on Eq.~\eqref{eq:verify} (\texttt{Full}: 76.98\% vs.\ 73.69\%), and $2{\times}$G/Shared lead Unseen. Against Shared $r{=}32$, Isolated $2{\times}r{=}16$ leads MixATIS Test ($+2.77$\,pp); on \textsc{NLU++} Fold~0, Shared $r{=}32$ edges OA (70.21\% vs.\ 69.72\%) by lifting View~D ($+4.1$\,pp) while degrading View~G ($-9.7$\,pp), lowering Slot F1 ($-1.83$\,pp) and Oracle Union (74.6\% vs.\ 76.6\%).
 
-\subsection{Operating Regimes, Regret, and Serving Latency}
+\subsection{Operating Regimes and Latency}
 \label{sec:boundary}
 
 \paragraph{Verification Trade-Offs and Worst-Case Regret.}
-Figure~\ref{fig:regimes}a and Table~\ref{tab:app-ver-ablation} quantify when subset verification helps. On a linear mixture $A_s(q) = (1{-}q)A_s^{\text{ID}} + q A_s^{\text{OOD}}$ of Qwen2.5 MixSNIPS Test and BlendSNIPS ZO, \textbf{CompPoE (Full)} overtakes Margin PoE at $q{\approx}24.3\%$ OOD traffic, while unverified \texttt{Subset Always-D} overtakes CompPoE (Full) at $q{\approx}31.6\%$. Defining worst-case regret over the evaluated fixed-policy set $\mathcal{P}$ as $R_s = \max_{q\in[0,1]}[\max_{j\in\mathcal{P}} A_j(q) - A_s(q)]$, \textbf{CompPoE (Full)} achieves the lowest worst-case regret (\textbf{0.39\,pp}, vs.\ 0.54 for \texttt{Subset Always-D}, 1.28 for Linear MoE, and 1.51 for Margin PoE). Across benchmarks, unverified \texttt{Subset Always-D} drops $-1.59$\,pp on \textsc{NLU++} (71.01\% vs.\ 72.60\%) and $-0.72$\,pp on MixSNIPS/MixATIS ID, whereas Margin PoE alone trails \texttt{Subset Always-D} by $-6.6$\,pp on BlendATIS ZO (66.8\% vs.\ 73.4\%). Exact-$K$ verification (Eq.~\eqref{eq:verify}) keeps \textsc{NLU++} and ID losses small ($\le 0.42$\,pp), while $4.3$--$4.6{\times}$ faster \textbf{Prefix-KV} (218--234\,ms/trigger) trades a $1.00$\,pp drop on Llama \textsc{NLU++} (71.60\% vs.\ 72.60\%) while retaining $+14.6$\,pp over PoE on BlendATIS $K{=}3$.
+Figure~\ref{fig:regimes}a and Table~\ref{tab:app-ver-ablation} quantify when subset verification helps. On a linear mixture $A_s(q) = (1{-}q)A_s^{\text{ID}} + q A_s^{\text{OOD}}$ of Qwen2.5 MixSNIPS Test and BlendSNIPS ZO, \textbf{CompPoE (Full)} overtakes Margin PoE at $q{\approx}24.3\%$ OOD and \texttt{Subset Always-D} leads above $q{\approx}31.6\%$. Under worst-case regret $R_s = \max_{q\in[0,1]}[\max_{j\in\mathcal{P}} A_j(q) - A_s(q)]$ over the evaluated fixed policies $\mathcal{P}$, \textbf{CompPoE (Full)} achieves the lowest regret (\textbf{0.39\,pp}, vs.\ 0.54 \texttt{Subset Always-D}, 1.28 Linear MoE, 1.51 Margin PoE). Unverified \texttt{Subset Always-D} drops $-1.59$\,pp on \textsc{NLU++} and $-0.72$\,pp on ID splits, whereas Margin PoE trails it by $-6.6$\,pp on BlendATIS ZO. Exact-$K$ verification (Eq.~\eqref{eq:verify}) keeps \textsc{NLU++}/ID drops $\le 0.42$\,pp, while $4.3$--$4.6{\times}$ faster \textbf{Prefix-KV} (218--234\,ms/trigger) trades a $1.00$\,pp drop on Llama \textsc{NLU++} while retaining $+14.6$\,pp over PoE on BlendATIS $K{=}3$.
 
 \paragraph{Weight Sensitivity and Serving Scope.}
-Sweeping $\ell_D + \lambda\ell_G$ (Figure~\ref{fig:regimes}b) shows that $\lambda{=}2$ lifts View-G-dominant \textsc{NLU++} ($+0.46$--$0.68$\,pp) and MixATIS Test ($+1.21$\,pp) while degrading BlendATIS OOD ($-0.80$\,pp at $\lambda{=}2$, $-1.78$\,pp at $\lambda{=}4$) and MixSNIPS; parameter-free $\lambda{=}1$ peaks on MixSNIPS/BlendSNIPS without tuning. Dual rank-$16$ serving uses 17.9\,GiB VRAM (fitting one 24\,GB GPU) at 0.39\,s/utt (MixSNIPS) and 1.04\,s/utt (MixATIS) batched on \texttt{1$\times$ A100-40GB} (Table~\ref{tab:app-systems}), targeting high-accuracy batched SLU rather than sub-50\,ms voice streaming (online View~G latency: 4.32\,s).
+Sweeping $\ell_D + \lambda\ell_G$ (Figure~\ref{fig:regimes}b) shows that $\lambda{=}2$ lifts View-G-dominant \textsc{NLU++} ($+0.46$--$0.68$\,pp) and MixATIS Test ($+1.21$\,pp) while degrading BlendATIS OOD ($-0.80$\,pp at $\lambda{=}2$, $-1.78$\,pp at $\lambda{=}4$) and MixSNIPS; parameter-free $\lambda{=}1$ peaks on MixSNIPS/BlendSNIPS without tuning. Dual rank-$16$ serving uses 17.9\,GiB VRAM (one 24\,GB GPU) at 0.39\,s/utt (MixSNIPS) and 1.04\,s/utt (MixATIS) batched on \texttt{1$\times$ A100-40GB} (Table~\ref{tab:app-systems}), targeting high-accuracy batched SLU rather than sub-50\,ms voice streaming (online View~G: 4.32\,s).
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-Pairing isolated rank-$16$ Two-Read Echo BIO-CRF tagging and lazy-constrained slots-first JSON parsing on one frozen LLM (17.9\,GiB) cuts error agreement sharply and lifts joint SLU accuracy across all five folds and cardinality buckets on \textsc{NLU++} and on MixSNIPS for \texttt{Llama-3.1-8B} and \texttt{Qwen2.5-7B}. Exact rescue/overturn/recombination decomposition explains when diversity yields net gains, Proposition~1 proves normalized linear equivalence plus an explicit saturation-separation bound, and our regime analysis maps when blind subset consensus minimizes shift regret.\write16{ACL-MAIN-PAGES=\thepage}
+Pairing isolated rank-$16$ Two-Read Echo BIO-CRF tagging and lazy-constrained slots-first JSON parsing on one frozen LLM (17.9\,GiB) cuts error agreement sharply, outperforms capacity-matched homogeneous ensembles on 5-fold \textsc{NLU++}, MixSNIPS Dev, and BlendX OOD, and lifts joint SLU accuracy across every \textsc{NLU++} fold/cardinality bucket and MixSNIPS on \texttt{Llama-3.1-8B} and \texttt{Qwen2.5-7B}. Exact gain decomposition explains when diversity yields accuracy, Proposition~1 characterizes linear vs.\ log-odds pooling on binary disputes, and regime analysis maps when blind subset consensus minimizes shift regret.\write16{ACL-MAIN-PAGES=\thepage}
 
 \clearpage
 \write16{ACL-LIMIT-PAGE=\thepage}
 \section*{Limitations}
 \begin{enumerate}\setlength{\itemsep}{2.2pt}\setlength{\parskip}{0pt}
-\item \textbf{Single-seed training, attribution, and capacity-control scope.} While \textsc{NLU++} runs full 5-fold cross-validation ($n{=}3{,}077$), main MixATIS, MixSNIPS, and BlendX runs use single-seed LoRA adapters, and capacity-matched homogeneous controls (Table~\ref{tab:controls}) cover MixATIS and \textsc{NLU++} Fold~0 ($n{=}611$) rather than all five folds or MixSNIPS. Moreover, View~D and View~G differ in input structure, training objectives, and decoding alongside output factorization, and unnormalized probability scales depend on serialization length; isolating individual pipeline factors and extending multi-seed capacity controls across full \textsc{NLU++} and MixSNIPS remain important future work.
+\item \textbf{Single-seed main runs, factor attribution, and control scope.} While \textsc{NLU++} runs full 5-fold cross-validation ($n{=}3{,}077$) and capacity-matched homogeneous controls cover all three benchmarks on \texttt{Llama-3.1-8B} (Table~\ref{tab:controls}: 5-fold $2{\times}$View~G on \textsc{NLU++}; $2{\times}$D and $2{\times}$G on MixSNIPS and MixATIS), main MixATIS/MixSNIPS runs use single-seed adapters, \textsc{NLU++} $2{\times}$View~D and Shared $r{=}32$ isolation controls are evaluated on Fold~0 rather than all five folds, and capacity controls are not repeated on \texttt{Qwen2.5-7B}. Moreover, View~D and View~G differ in input formatting, training objectives, and decoding alongside output factorization, and unnormalized probability scales depend on serialization length; disentangling individual pipeline factors remains important future work.
 \item \textbf{Serving latency and automatic regime detection.} Autoregressive View~G targets high-accuracy batched SLU (0.39--1.04\,s/utt on \texttt{A100-40GB}) rather than sub-50\,ms real-time voice streaming (single-utterance View~G latency is 4.32\,s, and MixATIS batched latency reflects a 10--11\% lazy-repair rate). Furthermore, blind subset verification helps under phrasing shift yet slightly hurts dense in-distribution \textsc{NLU++}; designing an automatic shift detector to toggle verification per instance remains open work.
 \item \textbf{Benchmark and language scope.} All benchmarks are English transcripts, BlendX evaluates multi-intent OOD without gold slot spans (joint OOD is tested on Unseen Two-Clause Holdouts), and \textsc{NLU++} groups the official 20 folds into five disjoint partitions ($n{=}3{,}077$ word-aligned turns). Extending word-aligned Two-Read Echo BIO tagging to non-space-delimited languages or ASR lattices would require subword or lattice segmentation.
 \end{enumerate}
 
 \section*{Ethical Considerations}
-All experiments use publicly released, anonymized dialogue benchmarks---MixATIS and MixSNIPS \citep{hemphill-etal-1990-atis,coucke-etal-2018-snips,qin-etal-2020-agif,yin-etal-2025-eclm}, BlendX \citep{yoon-etal-2024-blendx}, and \textsc{NLU++} \citep{casanueva-etal-2022-nlu}---with open-weight pretrained LLMs (\texttt{Llama-3.1-8B-Instruct}, \citealp{grattafiori-etal-2024-llama}; \texttt{Qwen2.5-7B-Instruct}, \citealp{yang-etal-2024-qwen25}) under their respective licenses. No private user data or new human annotations were collected. Because slot or intent errors in task-oriented assistants (e.g., swapping cities or omitting a requested action) can trigger unintended downstream operations, production deployments should confirm high-impact actions with the user.
+All experiments use publicly released, anonymized dialogue benchmarks---MixATIS and MixSNIPS \citep{hemphill-etal-1990-atis,coucke-etal-2018-snips,qin-etal-2020-agif,yin-etal-2025-eclm}, BlendX \citep{yoon-etal-2024-blendx}, and \textsc{NLU++} \citep{casanueva-etal-2022-nlu}---with open-weight pretrained LLMs (\texttt{Llama-3.1-8B-Instruct}, \citealp{grattafiori-etal-2024-llama}; \texttt{Qwen2.5-7B-Instruct}, \citealp{yang-etal-2024-qwen25}) under their respective licenses. No private user data or new human annotations were collected. Because all evaluations use clean English transcripts, results do not capture speech-recognition noise, accent variation, or non-English performance disparities; furthermore, because slot or intent errors in task-oriented assistants can trigger unintended downstream operations, production deployments should confirm high-impact actions with the user.
 
 \bibliography{references}
 

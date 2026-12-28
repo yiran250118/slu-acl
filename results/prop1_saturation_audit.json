@@ -1,8 +1,12 @@
 {
+  "archive_source": "Saved Two-Read Echo linear-head cross-score archive (all 1,821 unfiltered disputes across 14 sets)",
   "margin_threshold": 4.0,
   "ratio_threshold": 1.018657,
   "splits": {
-    "MixSNIPS Dev (Llama)": {
+    "MixSNIPS_Dev_Llama": {
+      "n": 2198,
+      "self_conf_pct": 85.03,
+      "linear_pool_pct": 84.99,
       "intent": {
         "disputes": 33,
         "all_agree": 33,
@@ -26,7 +30,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "MixSNIPS Test (Llama)": {
+    "MixSNIPS_Test_Llama": {
+      "n": 2199,
+      "self_conf_pct": 86.36,
+      "linear_pool_pct": 86.86,
       "intent": {
         "disputes": 74,
         "all_agree": 74,
@@ -50,7 +57,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "BlendSNIPS OOD (Llama)": {
+    "BlendSNIPS_OOD_Llama": {
+      "n": 2615,
+      "self_conf_pct": 94.76,
+      "linear_pool_pct": 94.76,
       "intent": {
         "disputes": 178,
         "all_agree": 176,
@@ -63,7 +73,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "MixATIS Dev (Llama)": {
+    "MixATIS_Dev_Llama": {
+      "n": 759,
+      "self_conf_pct": 87.75,
+      "linear_pool_pct": 88.01,
       "intent": {
         "disputes": 41,
         "all_agree": 39,
@@ -87,7 +100,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "MixATIS Test (Llama)": {
+    "MixATIS_Test_Llama": {
+      "n": 828,
+      "self_conf_pct": 57.0,
+      "linear_pool_pct": 57.25,
       "intent": {
         "disputes": 161,
         "all_agree": 159,
@@ -111,7 +127,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "BlendATIS OOD (Llama)": {
+    "BlendATIS_OOD_Llama": {
+      "n": 1125,
+      "self_conf_pct": 77.78,
+      "linear_pool_pct": 77.96,
       "intent": {
         "disputes": 143,
         "all_agree": 141,
@@ -124,7 +143,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "NLU++ Fold 0 (Llama)": {
+    "NLUpp_Holdout_Llama_n304": {
+      "n": 304,
+      "self_conf_pct": 67.43,
+      "linear_pool_pct": 66.78,
       "intent": {
         "disputes": 122,
         "all_agree": 117,
@@ -148,7 +170,10 @@
         "bound_agree_pct": 100.0
       }
     },
-    "NLU++ Fold 0 (Qwen2.5)": {
+    "NLUpp_Holdout_Qwen25_n304": {
+      "n": 304,
+      "self_conf_pct": 67.11,
+      "linear_pool_pct": 67.11,
       "intent": {
         "disputes": 110,
         "all_agree": 100,
@@ -182,6 +207,10 @@
     "sharp_agree_pct": 99.55,
     "bound_met": 587,
     "bound_agree": 587,
-    "bound_agree_pct": 100.0
+    "bound_agree_pct": 100.0,
+    "bound_coverage_all_pct": 32.24,
+    "bound_coverage_sharp_pct": 87.35,
+    "outside_bound_sharp_agree": "82/85",
+    "outside_bound_sharp_agree_pct": 96.47
   }
 }

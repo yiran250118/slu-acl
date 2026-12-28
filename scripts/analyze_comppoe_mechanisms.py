@@ -157,9 +157,13 @@ def main():
         print(f"\n=== Proposition 1 Part (2) Audit ({args.audit_json.name}) ===")
         data = json.loads(args.audit_json.read_text(encoding="utf-8"))
         for split, kinds in data.get("splits", {}).items():
+            sc = kinds.get("self_conf_pct")
+            lp = kinds.get("linear_pool_pct")
             for kind, m in kinds.items():
+                if not isinstance(m, dict):
+                    continue
                 print(
-                    f"  {split:24s} [{kind:6s}] disp={m['disputes']:4d} | "
+                    f"  {split:26s} [{kind:6s}] SC/Lin={sc}/{lp} | disp={m['disputes']:4d} | "
                     f"all={m['all_agree_pct']:5.1f}% | sharp={m['sharp_disputes']:3d} ({m['sharp_agree_pct']:5.1f}%) | "
                     f"bound={m['bound_met']:3d} ({m['bound_agree_pct']:5.1f}%)"
                 )

@@ -1,0 +1,395 @@
+{
+  "splits": {
+    "test": {
+      "2xG": {
+        "n": 2199,
+        "m1": 84.04,
+        "m2": 84.63,
+        "poe": 85.68,
+        "poe_metrics": {
+          "OA": 85.68,
+          "SF1": 96.79,
+          "IA": 97.14
+        },
+        "m1_metrics": {
+          "OA": 84.04,
+          "SF1": 96.51,
+          "IA": 96.82
+        },
+        "m2_metrics": {
+          "OA": 84.63,
+          "SF1": 96.54,
+          "IA": 96.77
+        },
+        "oracle": 87.81,
+        "double_fault": 12.19,
+        "R": 32.9,
+        "kappa": 0.7367,
+        "contingency": {
+          "both_ok": 1778,
+          "only_m1": 70,
+          "only_m2": 83,
+          "both_err": 268
+        }
+      },
+      "DG_metrics": {
+        "ViewD": {
+          "OA": 82.99,
+          "SF1": 96.79,
+          "IA": 95.54
+        },
+        "ViewG": {
+          "OA": 84.04,
+          "SF1": 96.51,
+          "IA": 96.82
+        },
+        "RerankG": {
+          "OA": 84.36,
+          "SF1": 96.68,
+          "IA": 97.36
+        },
+        "SelfConf": {
+          "OA": 85.9,
+          "SF1": 97.31,
+          "IA": 96.04
+        },
+        "LinearMoE": {
+          "OA": 85.95,
+          "SF1": 97.31,
+          "IA": 96.09
+        },
+        "DevCalPoE": {
+          "OA": 86.54,
+          "SF1": 97.36,
+          "IA": 96.82
+        },
+        "CompPoE": {
+          "OA": 86.54,
+          "SF1": 97.36,
+          "IA": 96.82
+        },
+        "CompPoE_Verify": {
+          "OA": 86.36,
+          "SF1": 97.36,
+          "IA": 96.63
+        }
+      },
+      "DG_kappa": 0.5657,
+      "DG_oracle": 89.5,
+      "mcnemar_DG_poe_vs_2xG": {
+        "win": 77,
+        "loss": 58,
+        "p_value": 0.12101372565511785
+      },
+      "mcnemar_DG_full_vs_2xG": {
+        "win": 77,
+        "loss": 62,
+        "p_value": 0.23493150329059798
+      }
+    },
+    "unseen_2clause": {
+      "2xG": {
+        "n": 333,
+        "m1": 84.38,
+        "m2": 83.78,
+        "poe": 84.08,
+        "poe_metrics": {
+          "OA": 84.08,
+          "SF1": 96.87,
+          "IA": 95.5
+        },
+        "m1_metrics": {
+          "OA": 84.38,
+          "SF1": 96.87,
+          "IA": 97.3
+        },
+        "m2_metrics": {
+          "OA": 83.78,
+          "SF1": 96.09,
+          "IA": 95.5
+        },
+        "oracle": 88.29,
+        "double_fault": 11.71,
+        "R": -7.7,
+        "kappa": 0.6859,
+        "contingency": {
+          "both_ok": 266,
+          "only_m1": 15,
+          "only_m2": 13,
+          "both_err": 39
+        }
+      },
+      "DG_metrics": {
+        "ViewD": {
+          "OA": 83.48,
+          "SF1": 96.87,
+          "IA": 95.2
+        },
+        "ViewG": {
+          "OA": 84.38,
+          "SF1": 96.87,
+          "IA": 97.3
+        },
+        "RerankG": {
+          "OA": 84.08,
+          "SF1": 96.99,
+          "IA": 96.1
+        },
+        "SelfConf": {
+          "OA": 84.38,
+          "SF1": 96.99,
+          "IA": 95.2
+        },
+        "LinearMoE": {
+          "OA": 84.98,
+          "SF1": 97.16,
+          "IA": 95.2
+        },
+        "DevCalPoE": {
+          "OA": 85.59,
+          "SF1": 97.19,
+          "IA": 95.5
+        },
+        "CompPoE": {
+          "OA": 85.59,
+          "SF1": 97.19,
+          "IA": 95.5
+        },
+        "CompPoE_Verify": {
+          "OA": 85.59,
+          "SF1": 97.19,
+          "IA": 95.5
+        }
+      },
+      "DG_kappa": 0.6326,
+      "DG_oracle": 88.89,
+      "mcnemar_DG_poe_vs_2xG": {
+        "win": 13,
+        "loss": 8,
+        "p_value": 0.38331031799316406
+      },
+      "mcnemar_DG_full_vs_2xG": {
+        "win": 13,
+        "loss": 8,
+        "p_value": 0.38331031799316406
+      }
+    },
+    "blendx_ood": {
+      "2xG": {
+        "n": 2615,
+        "m1": 92.28,
+        "m2": 91.63,
+        "poe": 92.54,
+        "poe_metrics": {
+          "IA": 92.54
+        },
+        "m1_metrics": {
+          "IA": 92.28
+        },
+        "m2_metrics": {
+          "IA": 91.63
+        },
+        "oracle": 94.19,
+        "double_fault": 5.81,
+        "R": 14.0,
+        "kappa": 0.6978,
+        "contingency": {
+          "both_ok": 2346,
+          "only_m1": 67,
+          "only_m2": 50,
+          "both_err": 152
+        },
+        "zo": {
+          "n": 1796,
+          "m1": 89.76,
+          "m2": 88.86,
+          "poe": 90.03,
+          "poe_metrics": {
+            "IA": 90.03
+          },
+          "m1_metrics": {
+            "IA": 89.76
+          },
+          "m2_metrics": {
+            "IA": 88.86
+          },
+          "oracle": 92.37,
+          "double_fault": 7.63,
+          "R": 10.6,
+          "kappa": 0.6793,
+          "contingency": {
+            "both_ok": 1549,
+            "only_m1": 63,
+            "only_m2": 47,
+            "both_err": 137
+          }
+        },
+        "k3": {
+          "n": 574,
+          "m1": 83.8,
+          "m2": 83.45,
+          "poe": 84.32,
+          "poe_metrics": {
+            "IA": 84.32
+          },
+          "m1_metrics": {
+            "IA": 83.8
+          },
+          "m2_metrics": {
+            "IA": 83.45
+          },
+          "oracle": 88.5,
+          "double_fault": 11.5,
+          "R": 11.1,
+          "kappa": 0.6438,
+          "contingency": {
+            "both_ok": 452,
+            "only_m1": 29,
+            "only_m2": 27,
+            "both_err": 66
+          }
+        }
+      },
+      "DG_metrics": {
+        "ViewD": {
+          "IA": 91.55
+        },
+        "ViewG": {
+          "IA": 92.28
+        },
+        "RerankG": {
+          "IA": 92.05
+        },
+        "SelfConf": {
+          "IA": 93.31
+        },
+        "LinearMoE": {
+          "IA": 93.54
+        },
+        "DevCalPoE": {
+          "IA": 93.84
+        },
+        "CompPoE": {
+          "IA": 93.84
+        },
+        "CompPoE_Verify": {
+          "IA": 94.26
+        }
+      },
+      "DG_kappa": 0.478,
+      "DG_oracle": 95.79,
+      "mcnemar_DG_poe_vs_2xG": {
+        "win": 63,
+        "loss": 29,
+        "p_value": 0.000509090224349734
+      },
+      "mcnemar_DG_full_vs_2xG": {
+        "win": 74,
+        "loss": 29,
+        "p_value": 1.0705258229134963e-05
+      },
+      "mcnemar_zo_DG_full_vs_2xG": {
+        "win": 73,
+        "loss": 27,
+        "p_value": 4.69241261264223e-06
+      },
+      "mcnemar_zo_DG_poe_vs_2xG": {
+        "win": 62,
+        "loss": 28,
+        "p_value": 0.0004379221966341338
+      },
+      "mcnemar_k3_DG_full_vs_2xG": {
+        "win": 32,
+        "loss": 19,
+        "p_value": 0.09191454981585423
+      }
+    },
+    "dev": {
+      "2xG": {
+        "n": 2198,
+        "m1": 83.62,
+        "m2": 82.98,
+        "poe": 84.44,
+        "poe_metrics": {
+          "OA": 84.44,
+          "SF1": 96.5,
+          "IA": 98.54
+        },
+        "m1_metrics": {
+          "OA": 83.62,
+          "SF1": 96.29,
+          "IA": 98.36
+        },
+        "m2_metrics": {
+          "OA": 82.98,
+          "SF1": 96.27,
+          "IA": 97.95
+        },
+        "oracle": 86.53,
+        "double_fault": 13.47,
+        "R": 28.1,
+        "kappa": 0.7678,
+        "contingency": {
+          "both_ok": 1760,
+          "only_m1": 78,
+          "only_m2": 64,
+          "both_err": 296
+        }
+      },
+      "DG_metrics": {
+        "ViewD": {
+          "OA": 83.48,
+          "SF1": 96.56,
+          "IA": 97.63
+        },
+        "ViewG": {
+          "OA": 83.62,
+          "SF1": 96.29,
+          "IA": 98.36
+        },
+        "RerankG": {
+          "OA": 84.17,
+          "SF1": 96.43,
+          "IA": 98.36
+        },
+        "SelfConf": {
+          "OA": 85.35,
+          "SF1": 96.88,
+          "IA": 98.09
+        },
+        "LinearMoE": {
+          "OA": 85.58,
+          "SF1": 96.92,
+          "IA": 98.09
+        },
+        "DevCalPoE": {
+          "OA": 86.03,
+          "SF1": 97.0,
+          "IA": 98.18
+        },
+        "CompPoE": {
+          "OA": 86.03,
+          "SF1": 97.0,
+          "IA": 98.18
+        },
+        "CompPoE_Verify": {
+          "OA": 86.03,
+          "SF1": 97.0,
+          "IA": 98.18
+        }
+      },
+      "DG_kappa": 0.6507,
+      "DG_oracle": 88.35,
+      "mcnemar_DG_poe_vs_2xG": {
+        "win": 77,
+        "loss": 42,
+        "p_value": 0.0017105290774106707
+      },
+      "mcnemar_DG_full_vs_2xG": {
+        "win": 77,
+        "loss": 42,
+        "p_value": 0.0017105290774106707
+      }
+    }
+  }
+}

@@ -27,6 +27,18 @@ When pretrained weights and LoRA parameter budgets are held fixed on a single fr
 | **BlendSNIPS ZO** ($n{=}1{,}796$, IA) | Llama / Qwen | 89.09 / 90.81 | 89.81 / 89.70 | 91.98 / 92.59 | **92.65 / 93.71** |
 | **BlendATIS $K{=}3$** ($n{=}185$, IA) | Llama / Qwen | 68.11 / **69.73** | 53.51 / 52.43 | 58.38 / 61.08 | **72.43** / 67.03 |
 
+### Capacity-Matched Homogeneous vs. Heterogeneous Controls (`Llama-3.1-8B`, 83.9M LoRA)
+
+| Benchmark / Split | $2\times$View D | $2\times$View G | Isolated `D+G` | $\kappa\downarrow$ (`D+G` vs. Homog.) | Exact McNemar (`D+G` vs. $2\times$D / $2\times$G) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **NLU++ 5-Fold OOF** ($n{=}3{,}077$, OA) | -- | 71.24 | **72.60** | **.530** vs. .766 | -- / `186:144`, **$p=0.0239$** (5/5 folds) |
+| **MixSNIPS Dev** ($n{=}2{,}198$, OA) | 84.03 | 84.44 | **86.03** | **.651** vs. .765 / .768 | **$p=8.1{\times}10^{-7}$** / **$p=1.7{\times}10^{-3}$** |
+| **MixSNIPS Test** ($n{=}2{,}199$, OA) | 84.49 | 85.68 | **86.54** (PoE) | **.566** vs. .693 / .737 | **$p=1.4{\times}10^{-6}$** / `77:58` ($p=0.121$) |
+| **MixSNIPS Unseen** ($n{=}333$, OA) | 84.38 | 84.08 | **85.59** | .633 vs. .624 / .686 | `9:5` ($p=0.424$) / `13:8` ($p=0.383$) |
+| **BlendSNIPS All** ($n{=}2{,}615$, IA) | 92.24 | 92.54 | **94.26** (Full) | **.478** vs. .669 / .698 | **$p=1.3{\times}10^{-6}$** / **$p=1.1{\times}10^{-5}$** |
+| **BlendSNIPS ZO** ($n{=}1{,}796$, IA) | 89.92 | 90.03 | **92.59** (Full) | -- | **$p=5.3{\times}10^{-6}$** / **$p=4.7{\times}10^{-6}$** |
+| **MixATIS Test / BlendATIS All** | 50.72 / 73.69 | 59.54 / 71.38 | **59.90 / 76.98** | **.655** vs. .896 / .861 | Beats `Shared r=32` (`57.13` Test) |
+
 ## Repository Structure
 
 ```text
@@ -41,9 +53,10 @@ When pretrained weights and LoRA parameter budgets are held fixed on a single fr
 ├── datasets/                           # MixATIS, MixSNIPS, NLU++, Unseen 2-Clause, BlendX
 ├── scripts/
 │   ├── run_comppoe.py                  # Unified train & evaluate CLI
+│   ├── run_capacity_controls.py        # Full 5-fold NLU++ 2xG and MixSNIPS 2xG/2xD capacity controls
 │   ├── verify_end_to_end.py            # Fast single-GPU end-to-end verification
 │   └── analyze_comppoe_mechanisms.py   # Zero-GPU Prop. 1 & error-gain decomposition verifier
-├── results/                            # Saved BIO-CRF evaluation summaries & Prop. 1 audit JSON
+├── results/                            # Saved BIO-CRF summaries, Prop. 1 audit & full_capacity_controls/
 ├── paper/
 │   ├── main.tex / appendix.tex / references.bib
 │   ├── acl.sty / acl_natbib.bst / build.py
@@ -82,4 +95,7 @@ for FOLD in 0 1 2 3 4; do
     --seed 42 \
     --output-dir outputs/nlupp_llama_fold${FOLD}
 done
+
+# 5. Capacity-matched homogeneous controls (NLU++ 5-fold 2xG + MixSNIPS 2xG/2xD)
+python scripts/run_capacity_controls.py --model unsloth/Meta-Llama-3.1-8B-Instruct
 ```

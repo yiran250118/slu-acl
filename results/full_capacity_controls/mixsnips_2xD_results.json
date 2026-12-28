@@ -1,0 +1,235 @@
+{
+  "splits": {
+    "test": {
+      "2xD": {
+        "n": 2199,
+        "m1": 82.99,
+        "m2": 83.31,
+        "poe": 84.49,
+        "poe_metrics": {
+          "OA": 84.49,
+          "SF1": 97.21,
+          "IA": 95.95
+        },
+        "m1_metrics": {
+          "OA": 82.99,
+          "SF1": 96.79,
+          "IA": 95.54
+        },
+        "m2_metrics": {
+          "OA": 83.31,
+          "SF1": 96.92,
+          "IA": 95.63
+        },
+        "oracle": 87.45,
+        "double_fault": 12.55,
+        "R": 28.6,
+        "kappa": 0.6933,
+        "contingency": {
+          "both_ok": 1734,
+          "only_m1": 91,
+          "only_m2": 98,
+          "both_err": 276
+        }
+      },
+      "mcnemar_DG_poe_vs_2xD": {
+        "win": 66,
+        "loss": 21,
+        "p_value": 1.4100783873147612e-06
+      },
+      "mcnemar_DG_full_vs_2xD": {
+        "win": 63,
+        "loss": 22,
+        "p_value": 9.811984308900493e-06
+      }
+    },
+    "unseen_2clause": {
+      "2xD": {
+        "n": 333,
+        "m1": 83.48,
+        "m2": 81.68,
+        "poe": 84.38,
+        "poe_metrics": {
+          "OA": 84.38,
+          "SF1": 97.18,
+          "IA": 95.5
+        },
+        "m1_metrics": {
+          "OA": 83.48,
+          "SF1": 96.87,
+          "IA": 95.2
+        },
+        "m2_metrics": {
+          "OA": 81.68,
+          "SF1": 96.84,
+          "IA": 93.99
+        },
+        "oracle": 87.99,
+        "double_fault": 12.01,
+        "R": 20.0,
+        "kappa": 0.6244,
+        "contingency": {
+          "both_ok": 257,
+          "only_m1": 21,
+          "only_m2": 15,
+          "both_err": 40
+        }
+      },
+      "mcnemar_DG_poe_vs_2xD": {
+        "win": 9,
+        "loss": 5,
+        "p_value": 0.4239501953125
+      },
+      "mcnemar_DG_full_vs_2xD": {
+        "win": 9,
+        "loss": 5,
+        "p_value": 0.4239501953125
+      }
+    },
+    "blendx_ood": {
+      "2xD": {
+        "n": 2615,
+        "m1": 91.55,
+        "m2": 92.08,
+        "poe": 92.24,
+        "poe_metrics": {
+          "IA": 92.24
+        },
+        "m1_metrics": {
+          "IA": 91.55
+        },
+        "m2_metrics": {
+          "IA": 92.08
+        },
+        "oracle": 94.3,
+        "double_fault": 5.7,
+        "R": 6.9,
+        "kappa": 0.6692,
+        "contingency": {
+          "both_ok": 2336,
+          "only_m1": 58,
+          "only_m2": 72,
+          "both_err": 149
+        },
+        "zo": {
+          "n": 1796,
+          "m1": 89.09,
+          "m2": 89.53,
+          "poe": 89.92,
+          "poe_metrics": {
+            "IA": 89.92
+          },
+          "m1_metrics": {
+            "IA": 89.09
+          },
+          "m2_metrics": {
+            "IA": 89.53
+          },
+          "oracle": 92.65,
+          "double_fault": 7.35,
+          "R": 12.5,
+          "kappa": 0.6501,
+          "contingency": {
+            "both_ok": 1544,
+            "only_m1": 56,
+            "only_m2": 64,
+            "both_err": 132
+          }
+        },
+        "k3": {
+          "n": 574,
+          "m1": 81.01,
+          "m2": 83.97,
+          "poe": 83.45,
+          "poe_metrics": {
+            "IA": 83.45
+          },
+          "m1_metrics": {
+            "IA": 81.01
+          },
+          "m2_metrics": {
+            "IA": 83.97
+          },
+          "oracle": 88.5,
+          "double_fault": 11.5,
+          "R": -11.5,
+          "kappa": 0.5845,
+          "contingency": {
+            "both_ok": 439,
+            "only_m1": 26,
+            "only_m2": 43,
+            "both_err": 66
+          }
+        }
+      },
+      "mcnemar_DG_poe_vs_2xD": {
+        "win": 88,
+        "loss": 46,
+        "p_value": 0.00035945913215013216
+      },
+      "mcnemar_DG_full_vs_2xD": {
+        "win": 86,
+        "loss": 33,
+        "p_value": 1.266758571730809e-06
+      },
+      "mcnemar_zo_DG_poe_vs_2xD": {
+        "win": 80,
+        "loss": 44,
+        "p_value": 0.0015647340261696686
+      },
+      "mcnemar_zo_DG_full_vs_2xD": {
+        "win": 79,
+        "loss": 31,
+        "p_value": 5.344887082264566e-06
+      },
+      "mcnemar_k3_DG_full_vs_2xD": {
+        "win": 38,
+        "loss": 20,
+        "p_value": 0.024746035842440804
+      }
+    },
+    "dev": {
+      "2xD": {
+        "n": 2198,
+        "m1": 83.48,
+        "m2": 81.94,
+        "poe": 84.03,
+        "poe_metrics": {
+          "OA": 84.03,
+          "SF1": 96.68,
+          "IA": 97.5
+        },
+        "m1_metrics": {
+          "OA": 83.48,
+          "SF1": 96.56,
+          "IA": 97.63
+        },
+        "m2_metrics": {
+          "OA": 81.94,
+          "SF1": 96.19,
+          "IA": 97.54
+        },
+        "oracle": 86.08,
+        "double_fault": 13.92,
+        "R": 21.1,
+        "kappa": 0.7647,
+        "contingency": {
+          "both_ok": 1744,
+          "only_m1": 91,
+          "only_m2": 57,
+          "both_err": 306
+        }
+      },
+      "mcnemar_DG_poe_vs_2xD": {
+        "win": 62,
+        "loss": 18,
+        "p_value": 8.142666624995287e-07
+      },
+      "mcnemar_DG_full_vs_2xD": {
+        "win": 62,
+        "loss": 18,
+        "p_value": 8.142666624995287e-07
+      }
+    }
+  }
+}
