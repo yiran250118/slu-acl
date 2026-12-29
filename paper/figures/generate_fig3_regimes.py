@@ -66,7 +66,7 @@ for lbl, vals, col, fmt in curves:
 ax2.text(2.08, 1.58, r"$\lambda=1$ (ours)", fontsize=9.2, color="#1E293B", fontweight="bold")
 ax2.set_title(r"(b) Log-Linear Weight Sweep ($\ell_D + \lambda\ell_G$)", fontsize=10.6, fontweight="bold", pad=7)
 ax2.set_xlabel(r"View G Weight $\lambda$ (log scale)", fontsize=10.0)
-ax2.set_ylabel(r"$\Delta$ Accuracy vs. $\lambda=1$ (pp)", fontsize=10.0)
+ax2.set_ylabel(r"$\Delta$ Accuracy vs. $\lambda=1$ (%)", fontsize=10.0)
 ax2.set_xticks(xi)
 ax2.set_xticklabels(["0.25", "0.5", "1.0", "2.0", "4.0"])
 ax2.set_ylim(-6.2, 2.15)

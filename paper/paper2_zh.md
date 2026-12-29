@@ -8,7 +8,7 @@
 
 ## 摘要（Abstract）
 
-口语对话助手经常需要理解在单句中同时包含多个用户请求与细粒度实体槽位的复杂话语。现有的多意图口语理解（SLU）系统明显分化为两种范式：并行判别式标注器在熟悉句式上词对齐精准，但在表述发生分布偏移时性能大幅下降；而自回归大语言模型解析器对新颖表述的泛化能力强得多，却容易在复杂话轮上过早停止生成，并偶尔输出格式非法的结构。为了在不使显存翻倍的前提下弥合这一鸿沟，我们提出了 **CompPoE**，在单个冻结的 7B–8B 语言模型上挂载两个相互隔离的秩 16（rank-16）LoRA 适配器：一个并行双读回声（Two-Read Echo）BIO-CRF 标注器，以及一个按需由字节级自动机兜底的自回归槽位优先（slots-first）JSON 解析器。当两视图意见不一致时，无参数的边际专家乘积（Margin Product-of-Experts，Margin PoE）负责在二者间仲裁，并在表述偏移场景下可选地结合盲子集共识验证（blind subset consensus verification）。在 Llama-3.1-8B 和 Qwen2.5-7B 上，将这两种异构输出分解配对能够显著降低错误相关性（大幅低于同等参数容量的同构集成），并在 NLU++ 全部五折上高出同构集成 1.36 个百分点、在 MixSNIPS Dev 上高出 1.59 个百分点、在 BlendSNIPS 上最高高出 2.67 个百分点。总体而言，CompPoE 相比更强的单一视图在五折 NLU++ 上将联合准确率提升 2.7 个百分点，在 MixSNIPS 上提升 2.5 至 3.0 个百分点，同时在三意图 BlendATIS 偏移测试中最高挽回 18.9 个百分点。我们进一步分解了多样性转化为净收益的条件，证明了二元分歧下线性池化与对数几率池化（log-odds pooling）之间的精确等价与饱和条件，并刻画了子集验证在何种区间内能够最小化偏移遗憾（shift regret）。
+口语对话助手经常需要理解在单句中同时包含多个用户请求与细粒度实体槽位的复杂话语。现有的多意图口语理解（SLU）系统明显分化为两种范式：并行判别式标注器在熟悉句式上词对齐精准，但在表述发生分布偏移时性能大幅下降；而自回归大语言模型解析器对新颖表述的泛化能力强得多，却容易在复杂话轮上过早停止生成，并偶尔输出格式非法的结构。为了在不使显存翻倍的前提下弥合这一鸿沟，我们提出了 **CompPoE**，在单个冻结的 7B–8B 语言模型上挂载两个相互隔离的秩 16（rank-16）LoRA 适配器：一个并行双读回声（Two-Read Echo）BIO-CRF 标注器，以及一个按需由字节级自动机兜底的自回归槽位优先（slots-first）JSON 解析器。当两视图意见不一致时，无参数的边际专家乘积（Margin Product-of-Experts，Margin PoE）负责在二者间仲裁，并在表述偏移场景下可选地结合盲子集共识验证（blind subset consensus verification）。在 Llama-3.1-8B 和 Qwen2.5-7B 上，将这两种异构输出分解配对能够显著降低错误相关性（大幅低于同等参数容量的同构集成），并在 NLU++ 全部五折上高出同构集成 1.36%、在 MixSNIPS Dev 上高出 1.59%、在 BlendSNIPS 上最高高出 2.67%。总体而言，CompPoE 相比更强的单一视图在五折 NLU++ 上将联合准确率提升 2.7%，在 MixSNIPS 上提升 2.5% 至 3.0%，同时在三意图 BlendATIS 偏移测试中最高挽回 18.9%。我们进一步分解了多样性转化为净收益的条件，证明了二元分歧下线性池化与对数几率池化（log-odds pooling）之间的精确等价与饱和条件，并刻画了子集验证在何种区间内能够最小化偏移遗憾（shift regret）。
 
 ---
 
@@ -18,7 +18,7 @@
 
 口语对话助手在日常交互中经常遇到将多个请求打包在同一句话中的表达，例如图 1a 中的 *“list airports in la and list la”*（列出洛杉矶的机场并列出洛杉矶）。联合多意图口语理解（SLU）必须同时识别句子中的所有目标意图，并为每个实体标注精确的词跨度（Qin et al., 2020; Casanueva et al., 2022）。由于遗漏任一意图或偏移单个槽位边界都可能触发错误的下游操作，该任务主要以句子级整体准确率（Overall Accuracy，OA）作为核心指标，要求意图集合与所有词槽位同时完全匹配。
 
-当前的多意图 SLU 系统清晰地分为两类具有相反失效模式的家族。并行判别式编码器同步预测每个词的标签与全部意图，在熟悉的训练模式上准确率很高（Qin et al., 2020, 2021; Pham et al., 2023; Zhang et al., 2025），但当用户表述发生分布外（OOD）偏移时，准确率会骤降 30 到 50 个百分点（Yoon et al., 2024）。相比之下，自回归语言模型解析器对新颖表述与嵌套跨度的泛化能力显著更强（Song et al., 2024; Yin et al., 2025a; Li and Zhu, 2026），但从左到右逐词生成的特性使其在三意图混合句中容易过早停止、在空意图话轮上过度预测，或生成结构非法的槽位跨度。
+当前的多意图 SLU 系统清晰地分为两类具有相反失效模式的家族。并行判别式编码器同步预测每个词的标签与全部意图，在熟悉的训练模式上准确率很高（Qin et al., 2020, 2021; Pham et al., 2023; Zhang et al., 2025），但当用户表述发生分布外（OOD）偏移时，准确率会骤降 30% 到 50%（Yoon et al., 2024）。相比之下，自回归语言模型解析器对新颖表述与嵌套跨度的泛化能力显著更强（Song et al., 2024; Yin et al., 2025a; Li and Zhu, 2026），但从左到右逐词生成的特性使其在三意图混合句中容易过早停止、在空意图话轮上过度预测，或生成结构非法的槽位跨度。
 
 这种架构分化引出了结构化预测中一个更具普适性的机器学习问题：当预训练权重和适配器参数预算固定在单个冻结语言模型上时，将两种异构输出分解配对能否产生真正互补的错误？以及这种多样性究竟在什么条件下能转化为更高的准确率？我们证明，在完全相同的冻结主干之上组合并行序列标注与自回归 JSON 解析，比容量对齐的同构集成更大幅度地降低了错误一致性，同时将总推理显存保持在单个 7B–8B 模型的水平。
 
@@ -40,7 +40,7 @@
 
 ## 3 方法：单主干 CompPoE（Method: Single-Backbone CompPoE）
 
-> **图 2（Figure 2）说明**：CompPoE 在三意图 BlendATIS 查询上的架构总览（示例经过简写，完整话语见附录 C）。(a–b) 单个冻结 LLM（Llama-3.1-8B 或 Qwen2.5-7B，17.9 GiB bf16）承载两个相互隔离的秩 16 适配器：View D（双读回声 BIO-CRF）和 View G（槽位优先 JSON）。(c) 惰性字节级自动机保证语法合法且词对齐的槽位跨度；View D 预测出全部三个意图，而 View G 漏掉了 `quantity`。(d) 两视图一致时立即退出；一般分歧由无参数 Margin PoE 仲裁，表述偏移下的真子集分歧（$I_G \subsetneq I_D$）则可选调用盲精确 $|I_D|$ 共识验证或更快的 Prefix-KV 打分，未通过共识时回退到 PoE。
+> **图 2（Figure 2）说明**：CompPoE 在三意图 BlendATIS 查询上的架构总览（示例经过简写，完整话语见附录 C）。(a–b) 单个冻结 LLM 主干承载两个相互隔离的秩 16 适配器：View D（双读回声 BIO-CRF）和 View G（槽位优先 JSON）。(c) 惰性字节级自动机保证语法合法且词对齐的槽位跨度；View D 预测出全部三个意图，而 View G 漏掉了 `quantity`。(d) 两视图一致时立即退出；一般分歧由无参数 Margin PoE 仲裁，表述偏移下的真子集分歧（$I_G \subsetneq I_D$）则可选调用盲精确 $|I_D|$ 共识验证或更快的 Prefix-KV 打分，未通过共识时回退到 PoE。
 
 ### 3.1 单主干双适配器隔离（Single-Backbone Dual-Adapter Isolation）
 
@@ -121,9 +121,9 @@ $$\hat{I} = \begin{cases} I_D & \text{if } I_G \subsetneq I_D \text{ and } I_G^{
 | CompPoE (Margin PoE) | **71.37** | 84.64 | **79.53** | **67.53** | 93.63 | .511 |
 | CompPoE (+常开验证) | 71.21 | 84.64 | 79.36 | 67.28 | 93.63 | .511 |
 
-在真实的 62 类对话行为基准 NLU++ 上（表 1），View D 与 View G 展现出极强的预测互补性：两视图一致性中等（$\kappa \approx 0.51\text{–}0.53$），Oracle 并集高达 77.8–77.9%，双错率仅 22.1–22.2%。利用 Margin PoE 融合后，Llama-3.1-8B 的联合准确率相比更强的 View G 提升 2.73 个百分点至 72.60%（捕获了 34.4% 的 Oracle 提升空间，$p \le 2.5 \times 10^{-6}$）；Qwen2.5-7B 提升 2.67 个百分点至 71.37%（捕获 29.0% 提升空间，$p \le 5.7 \times 10^{-6}$）。尤为关键的是，这一增益在两个主干上的**全部 5/5 折以及从 $K=0$ 到 $K \ge 4$ 的每一个意图数量分桶**上均稳定成立（表 10–11），且在 5/5（Llama）与 4/5（Qwen2.5）折上超越 RoBERTa-base，在 4/5 与 3/5 折上超越同容量 Llama ECLM-8B。Margin PoE 还将意图数平均绝对误差（MAE）降至 0.169（对比 View D 的 0.245 与 View G 的 0.188），在意图 Set F1 上与线性池化打平（93.35%），并在 OA 上略胜一筹（Llama 上 $p=0.56$）。
+在真实的 62 类对话行为基准 NLU++ 上（表 1），View D 与 View G 展现出极强的预测互补性：两视图一致性中等（$\kappa \approx 0.51\text{–}0.53$），Oracle 并集高达 77.8–77.9%，双错率仅 22.1–22.2%。利用 Margin PoE 融合后，Llama-3.1-8B 的联合准确率相比更强的 View G 提升 2.73%至 72.60%（捕获了 34.4% 的 Oracle 提升空间，$p \le 2.5 \times 10^{-6}$）；Qwen2.5-7B 提升 2.67%至 71.37%（捕获 29.0% 提升空间，$p \le 5.7 \times 10^{-6}$）。尤为关键的是，这一增益在两个主干上的**全部 5/5 折以及从 $K=0$ 到 $K \ge 4$ 的每一个意图数量分桶**上均稳定成立（表 10–11），且在 5/5（Llama）与 4/5（Qwen2.5）折上超越 RoBERTa-base，在 4/5 与 3/5 折上超越同容量 Llama ECLM-8B。Margin PoE 还将意图数平均绝对误差（MAE）降至 0.169（对比 View D 的 0.245 与 View G 的 0.188），在意图 Set F1 上与线性池化打平（93.35%），并在 OA 上略胜一筹（Llama 上 $p=0.56$）。
 
-相比之下，在 NLU++ 上无条件开启子集验证会使准确率略微下降 0.16–0.42 个百分点，但仍远高于未验证的 Subset Always-D（70.7–71.0%）。附录 C 的错误分析证实，在密集的域内对话中，真子集分歧往往源于 View D 在 $K \in \{1, 2\}$ 话轮上过度预测共现对话行为，而非 OOD 过早停止。
+相比之下，在 NLU++ 上无条件开启子集验证会使准确率略微下降 0.16%–0.42%，但仍远高于未验证的 Subset Always-D（70.7–71.0%）。附录 C 的错误分析证实，在密集的域内对话中，真子集分歧往往源于 View D 在 $K \in \{1, 2\}$ 话轮上过度预测共现对话行为，而非 OOD 过早停止。
 
 ### 4.3 MixSNIPS 与 MixATIS 域内表现
 
@@ -152,9 +152,9 @@ $$\hat{I} = \begin{cases} I_D & \text{if } I_G \subsetneq I_D \text{ and } I_G^{
 | CompPoE (无验证 / Margin PoE) | **85.76** | **86.72** | 97.19 | **97.27** | 86.56 | 56.52 | 90.75 | 82.73 |
 | CompPoE (Full) | **85.76** | 86.54 | 97.19 | 96.91 | 86.17 | 56.16 | 90.75 | 82.25 |
 
-表 2 总结了域内表现。在 MixSNIPS 上，Margin PoE（无验证）在两个主干上均显著超越双单视图——Llama 达到 86.49% Test OA（高于 View G 2.45 个百分点；配对归档 $p=4.5 \times 10^{-5}$），Qwen2.5 达到 86.72%（高于更强的 View D 2.95 个百分点，$p=4.2 \times 10^{-13}$），且在两个主干上都显著优于线性池化（$p=0.024$），以约 1% 的可训练参数追平了全参微调的 ECLM。CompPoE (Full) 紧随其后（Llama 86.31%，Qwen2.5 86.54%；见表 12）。
+表 2 总结了域内表现。在 MixSNIPS 上，Margin PoE（无验证）在两个主干上均显著超越双单视图——Llama 达到 86.49% Test OA（高于 View G 2.45%；配对归档 $p=4.5 \times 10^{-5}$），Qwen2.5 达到 86.72%（高于更强的 View D 2.95%，$p=4.2 \times 10^{-13}$），且在两个主干上都显著优于线性池化（$p=0.024$），以约 1% 的可训练参数追平了全参微调的 ECLM。CompPoE (Full) 紧随其后（Llama 86.31%，Qwen2.5 86.54%；见表 12）。
 
-而在 MixATIS 上，View G 与 View D 之间存在巨大落差（Llama 差距 11.1 个百分点，Qwen2.5 差距 6.8 个百分点），并叠加了测试集中 13.0% 的未见词表意图 `atis_day_name`。Llama CompPoE (Full) 达到 59.90% Test OA，领先同容量 ECLM-8B 达 6.6 个百分点，与 View G 或线性池化无显著差异；Qwen2.5 Margin PoE 则略低于单独的 View G（56.52% 对比 57.00%）。第 5.1 节将这一反差直接归因于不对称的独有胜场供给与仲裁逆差——唯有跨视图重组才使 Llama 净收益转正。在两个域内基准上，子集验证最多仅触发 1.3% 的样本。
+而在 MixATIS 上，View G 与 View D 之间存在巨大落差（Llama 差距 11.1%，Qwen2.5 差距 6.8%），并叠加了测试集中 13.0% 的未见词表意图 `atis_day_name`。Llama CompPoE (Full) 达到 59.90% Test OA，领先同容量 ECLM-8B 达 6.6%，与 View G 或线性池化无显著差异；Qwen2.5 Margin PoE 则略低于单独的 View G（56.52% 对比 57.00%）。第 5.1 节将这一反差直接归因于不对称的独有胜场供给与仲裁逆差——唯有跨视图重组才使 Llama 净收益转正。在两个域内基准上，子集验证最多仅触发 1.3% 的样本。
 
 ### 4.4 BlendX 与未见双子句保留集上的分布外泛化
 
@@ -181,7 +181,7 @@ $$\hat{I} = \begin{cases} I_D & \text{if } I_G \subsetneq I_D \text{ and } I_G^{
 
 在表述偏移场景下（表 3），编码器基线 MISCA 在 BlendATIS ZO 骤降至 21.1%、在 BlendSNIPS ZO 降至 39.8%；ECLM-8B 在 BlendATIS ZO 也跌至 46.4%。子句重叠审计证实了真实的表述新颖性：BlendATIS ZO 中仅有 12.7%、BlendSNIPS ZO 中仅有 9.1% 的话语与训练集共享 $\ge 4$ 词的连续子句（BlendATIS ZO 中含 13.7% 未见意图组合；MixSNIPS 已覆盖全部 63 种组合，因此 BlendSNIPS 检验的是表述与数量偏移而非未见标签集）。单独的 View G 在 BlendATIS $K=3$ 上因序列过早停止而跌至 52.4–53.5%，而并行 View D 仍保持 68.1–69.7%。
 
-引入盲子集共识验证（式 5）后，以 81–98% 的共识精确率挽回了大部分缺口：Llama CompPoE (Full) 在 BlendATIS $K=3$ 跃升至 72.43%（高出 View G 18.9 个百分点），在 BlendATIS ZO 达到 71.75%（相对 View D $p=0.0133$，相对无验证 PoE $p=3.8 \times 10^{-11}$），同时在 BlendSNIPS ZO 上达到 92.65%（Llama）和 93.71%（Qwen2.5）。值得注意的是，式 (5) 验证同样可以无缝叠加到线性池化上，在 BlendATIS 上与 CompPoE (Full) 表现相当（$p \ge 0.45$），而在 BlendSNIPS 上 CompPoE 领先（Llama $p \le 0.039$ 及 Qwen2.5 $K=3$）。在联合槽位+意图的未见双子句保留集上，CompPoE 在 MixSNIPS 两个主干上均居首位（Llama 85.59%、Qwen2.5 86.19%，高出最优单视图 1.51 和 3.61 个百分点），并在 MixATIS 上紧贴 View G。
+引入盲子集共识验证（式 5）后，以 81–98% 的共识精确率挽回了大部分缺口：Llama CompPoE (Full) 在 BlendATIS $K=3$ 跃升至 72.43%（高出 View G 18.9%），在 BlendATIS ZO 达到 71.75%（相对 View D $p=0.0133$，相对无验证 PoE $p=3.8 \times 10^{-11}$），同时在 BlendSNIPS ZO 上达到 92.65%（Llama）和 93.71%（Qwen2.5）。值得注意的是，式 (5) 验证同样可以无缝叠加到线性池化上，在 BlendATIS 上与 CompPoE (Full) 表现相当（$p \ge 0.45$），而在 BlendSNIPS 上 CompPoE 领先（Llama $p \le 0.039$ 及 Qwen2.5 $K=3$）。在联合槽位+意图的未见双子句保留集上，CompPoE 在 MixSNIPS 两个主干上均居首位（Llama 85.59%、Qwen2.5 86.19%，高出最优单视图 1.51% 和 3.61%），并在 MixATIS 上紧贴 View G。
 
 ---
 
@@ -225,24 +225,24 @@ $$\hat{I} = \begin{cases} I_D & \text{if } I_G \subsetneq I_D \text{ and } I_G^{
 
 **互补性何时转化为准确率？** 将相对 View G 的精确整数 OA 变化分解为 $\Delta_{\text{OA}} = (N_{\text{rescued}} - N_{\text{broken}} + N_{\text{recombined}}) / N$（三项互不相交：成功挽救的 D 独赢样本、被推翻的 G 独赢样本，以及两视图均不完美但通过跨视图组合槽位与意图修复成功的样本），揭示了双因素机理：
 
-- **MixATIS（$n=828$）**：View D 独赢仅有 25 条，而 View G 独赢多达 117 条。Margin PoE 虽然挽救了 24/25（96.0%），却也推翻了 29/117（24.8%）的 View G 胜场，导致 $-5$ 条（$-0.60$ 个百分点）的仲裁逆差。跨视图重组额外贡献了 $+8$ 条（$+0.97$ 个百分点）胜场，最终净增 $+3$ 条（$+0.36$ 个百分点）——表明当独赢供给极度稀缺时，单靠高挽救精度不足以抵消仲裁损耗，必须依靠跨视图重组。
-- **NLU++ 与 MixSNIPS**：View D 提供了充足的独赢样本池：NLU++ 上有 244 条（挽救 187 条即 76.6%，392 条中推翻 115 条即 29.3%，外加 12 条重组，净增 $+84$ 条即 $+2.73$ 个百分点）；MixSNIPS 归档上有 119 条（挽救 109 条即 91.6%，142 条中推翻 56 条即 39.4%，净增 $+53$ 条即 $+2.41$ 个百分点），因此对称仲裁带来了大幅净提升。
+- **MixATIS（$n=828$）**：View D 独赢仅有 25 条，而 View G 独赢多达 117 条。Margin PoE 虽然挽救了 24/25（96.0%），却也推翻了 29/117（24.8%）的 View G 胜场，导致 $-5$ 条（$-0.60\%$）的仲裁逆差。跨视图重组额外贡献了 $+8$ 条（$+0.97\%$）胜场，最终净增 $+3$ 条（$+0.36\%$）——表明当独赢供给极度稀缺时，单靠高挽救精度不足以抵消仲裁损耗，必须依靠跨视图重组。
+- **NLU++ 与 MixSNIPS**：View D 提供了充足的独赢样本池：NLU++ 上有 244 条（挽救 187 条即 76.6%，392 条中推翻 115 条即 29.3%，外加 12 条重组，净增 $+84$ 条即 $+2.73\%$）；MixSNIPS 归档上有 119 条（挽救 109 条即 91.6%，142 条中推翻 56 条即 39.4%，净增 $+53$ 条即 $+2.41\%$），因此对称仲裁带来了大幅净提升。
 
-**仲裁规则与饱和分离现象。** 表 4 在配对 Llama BIO-CRF 归档上比较了不同仲裁规则。Margin PoE 在 4/5 个划分上显著优于仅生成器重排（$p \le 1.1 \times 10^{-3}$），在 NLU++、MixSNIPS 与 BlendSNIPS 上显著优于置信度选择（$p \le 0.041$）；而验证集调权（Dev-Cal）过拟合了域内尺度，在 OOD 偏移下掉点 1.38–2.58 个百分点，在 MixATIS Test 上也掉了 1.08 个百分点。
+**仲裁规则与饱和分离现象。** 表 4 在配对 Llama BIO-CRF 归档上比较了不同仲裁规则。Margin PoE 在 4/5 个划分上显著优于仅生成器重排（$p \le 1.1 \times 10^{-3}$），在 NLU++、MixSNIPS 与 BlendSNIPS 上显著优于置信度选择（$p \le 0.041$）；而验证集调权（Dev-Cal）过拟合了域内尺度，在 OOD 偏移下掉点 1.38%–2.58%，在 MixATIS Test 上也掉了 1.08%。
 
-对命题 1 的实证检验进一步厘清了线性池化与 Margin PoE 的关系：候选归一化线性池化与 Margin PoE 完全一致（0.00% 差距）；而在归档的 14 组纠纷集合上（表 8），未归一化线性池化在满足理论界的纠纷中与 Self-Conf 一致率为 587/587（100.0%），界外尖锐纠纷一致率为 82/85（96.5%），总体一致率 96.6%。在表 4 中，线性池化在 4/5 个划分上与 Self-Conf 的差距都在 0.19 个百分点以内，仅在低边际纠纷占主导的 NLU++ 上高出 0.81 个百分点。因此，Margin PoE 与线性池化在不同区间各有优势：$\tanh(\Delta/2) \approx 1$ 的饱和效应在 BlendATIS OOD 上抑制了 View G 过早停止的虚高边际（有利于线性池化），而消去不可比尺度则使 Margin PoE 在 MixSNIPS 与 NLU++ 上占优。
+对命题 1 的实证检验进一步厘清了线性池化与 Margin PoE 的关系：候选归一化线性池化与 Margin PoE 完全一致（0.00% 差距）；而在归档的 14 组纠纷集合上（表 8），未归一化线性池化在满足理论界的纠纷中与 Self-Conf 一致率为 587/587（100.0%），界外尖锐纠纷一致率为 82/85（96.5%），总体一致率 96.6%。在表 4 中，线性池化在 4/5 个划分上与 Self-Conf 的差距都在 0.19%以内，仅在低边际纠纷占主导的 NLU++ 上高出 0.81%。因此，Margin PoE 与线性池化在不同区间各有优势：$\tanh(\Delta/2) \approx 1$ 的饱和效应在 BlendATIS OOD 上抑制了 View G 过早停止的虚高边际（有利于线性池化），而消去不可比尺度则使 Margin PoE 在 MixSNIPS 与 NLU++ 上占优。
 
-**架构、提示对称性与容量对照。** 附录表 7 在 MixATIS 上验证了各项设计选择：双读回声大幅优于单读因果（Dev 高 21.2 个百分点、Unseen 高 9.1 个百分点）；移除 View D 的意图列表后互补性依然保持（Test 60.14%、BlendATIS IV 83.50%），而在 View G 中加入该列表后 $K=3$ 漏报率仍有 95.5%；槽位优先 JSON 将 Unseen OA 提升 5.2 个百分点且 Unseen 修复次数降至 1/3（7 次对比 21 次），仅在 Test OA 上比意图优先（60.39%）低 0.85 个百分点。
+**架构、提示对称性与容量对照。** 附录表 7 在 MixATIS 上验证了各项设计选择：双读回声大幅优于单读因果（Dev 高 21.2%、Unseen 高 9.1%）；移除 View D 的意图列表后互补性依然保持（Test 60.14%、BlendATIS IV 83.50%），而在 View G 中加入该列表后 $K=3$ 漏报率仍有 95.5%；槽位优先 JSON 将 Unseen OA 提升 5.2%且 Unseen 修复次数降至 1/3（7 次对比 21 次），仅在 Test OA 上比意图优先（60.39%）低 0.85%。
 
-表 5 将三个基准上的 LoRA 参数预算统一锁定在 83.9M（配对 McNemar 检验见表 13）。在主要域内与 BlendX 划分上，异构 D+G 相比双随机种子同构集成将 $\kappa$ 降低了 0.11 到 0.24（在 BlendX 和 5 折 NLU++ 上降低了 0.19–0.24；MixSNIPS Unseen 上与 $2\times$D 基本持平）。在 5 折 NLU++（$n=3,077$）上，将准确率低 4.8 个百分点的 View D 与 View G 配对，把双错率从 25.2% 降至 22.2%，并在**全部 5/5 折**上击败同构 $2\times$View G（总计高 1.36 个百分点，未校正 $p=0.0239$；多意图 OA 高 2.0 个百分点，$K=0$ 空话轮 IA 高 3.3 个百分点）。在 MixSNIPS 上，纯隔离 PoE 在 Dev（$p \le 1.7 \times 10^{-3}$）与 BlendSNIPS All/ZO（$p \le 1.6 \times 10^{-3}$；Full 版 $p \le 1.1 \times 10^{-5}$）上同时显著击败 $2\times$D 与 $2\times$G，在 Test 上显著击败 $2\times$D（$p=1.4 \times 10^{-6}$；相对 $2\times$G 方向性领先 0.86 个百分点，$p=0.121$）。在 MixATIS 上，纯隔离 PoE 领先 Dev/Test，BlendATIS 相对 $2\times$D 的优势依赖式 (5) 验证（Full 76.98% 对比 73.69%），而 $2\times$G 与 Shared 领先 Unseen。对比共享 $r=32$ 适配器，隔离 $2\times r=16$ 在 MixATIS Test 上领先 2.77 个百分点；在 NLU++ Fold 0 上，共享 $r=32$ 虽在 OA 上略高（70.21% 对比 69.72%），却是以拉高 View D（+4.1 个百分点）但大幅损伤 View G（$-9.7$ 个百分点）为代价，导致 Slot F1 下降 1.83 个百分点、Oracle 并集上限从 76.6% 降至 74.6%。
+表 5 将三个基准上的 LoRA 参数预算统一锁定在 83.9M（配对 McNemar 检验见表 13）。在主要域内与 BlendX 划分上，异构 D+G 相比双随机种子同构集成将 $\kappa$ 降低了 0.11 到 0.24（在 BlendX 和 5 折 NLU++ 上降低了 0.19–0.24；MixSNIPS Unseen 上与 $2\times$D 基本持平）。在 5 折 NLU++（$n=3,077$）上，将准确率低 4.8%的 View D 与 View G 配对，把双错率从 25.2% 降至 22.2%，并在**全部 5/5 折**上击败同构 $2\times$View G（总计高 1.36%，未校正 $p=0.0239$；多意图 OA 高 2.0%，$K=0$ 空话轮 IA 高 3.3%）。在 MixSNIPS 上，纯隔离 PoE 在 Dev（$p \le 1.7 \times 10^{-3}$）与 BlendSNIPS All/ZO（$p \le 1.6 \times 10^{-3}$；Full 版 $p \le 1.1 \times 10^{-5}$）上同时显著击败 $2\times$D 与 $2\times$G，在 Test 上显著击败 $2\times$D（$p=1.4 \times 10^{-6}$；相对 $2\times$G 方向性领先 0.86%，$p=0.121$）。在 MixATIS 上，纯隔离 PoE 领先 Dev/Test，BlendATIS 相对 $2\times$D 的优势依赖式 (5) 验证（Full 76.98% 对比 73.69%），而 $2\times$G 与 Shared 领先 Unseen。对比共享 $r=32$ 适配器，隔离 $2\times r=16$ 在 MixATIS Test 上领先 2.77%；在 NLU++ Fold 0 上，共享 $r=32$ 虽在 OA 上略高（70.21% 对比 69.72%），却是以拉高 View D（+4.1%）但大幅损伤 View G（$-9.7\%$）为代价，导致 Slot F1 下降 1.83%、Oracle 并集上限从 76.6% 降至 74.6%。
 
 ### 5.2 工作区间与延迟特性（Operating Regimes and Latency）
 
-> **图 3（Figure 3）说明**：工作区间与权重敏感性。(a) 混合 ID/OOD 流量曲线（Qwen2.5 MixSNIPS Test + BlendSNIPS ZO）：OOD 占比低于 24.3% 时 Margin PoE 领先，24.3–31.6% 区间 CompPoE (Full) 领先且最坏情况遗憾最低（0.39 个百分点），高于 31.6% 时 Subset Always-D 领先但以域内与 NLU++ 掉点为代价。(b) 权重扫描 $\ell_D + \lambda \ell_G$：等权 $\lambda=1$ 在 MixSNIPS/BlendSNIPS 上处于峰值，并在 MixATIS 域内与 BlendATIS OOD 间取得平衡。
+> **图 3（Figure 3）说明**：工作区间与权重敏感性。(a) 混合 ID/OOD 流量曲线（Qwen2.5 MixSNIPS Test + BlendSNIPS ZO）：OOD 占比低于 24.3% 时 Margin PoE 领先，24.3–31.6% 区间 CompPoE (Full) 领先且最坏情况遗憾最低（0.39%），高于 31.6% 时 Subset Always-D 领先但以域内与 NLU++ 掉点为代价。(b) 权重扫描 $\ell_D + \lambda \ell_G$：等权 $\lambda=1$ 在 MixSNIPS/BlendSNIPS 上处于峰值，并在 MixATIS 域内与 BlendATIS OOD 间取得平衡。
 
-**验证权衡与最坏情况遗憾。** 图 3a 与表 9 量化了子集验证的适用区间。在 Qwen2.5 MixSNIPS Test 与 BlendSNIPS ZO 构成的线性混合流量 $A_s(q) = (1-q)A_s^{\text{ID}} + q A_s^{\text{OOD}}$ 上，CompPoE (Full) 在 OOD 比例 $q \approx 24.3\%$ 时反超 Margin PoE，而 Subset Always-D 在 $q \approx 31.6\%$ 以上领先。在所有被评估的固定策略 $\mathcal{P}$ 上计算最坏情况遗憾 $R_s = \max_{q \in [0, 1]}[\max_{j \in \mathcal{P}} A_j(q) - A_s(q)]$，CompPoE (Full) 取得最低遗憾（**0.39 个百分点**，对比 Subset Always-D 的 0.54、Linear MoE 的 1.28 与 Margin PoE 的 1.51）。未验证的 Subset Always-D 在 NLU++ 上掉点 1.59 个百分点、在域内集掉点 0.72 个百分点，而 Margin PoE 在 BlendATIS ZO 上落后其 6.6 个百分点。精确 $K$ 验证（式 5）将 NLU++/域内掉点控制在 $\le 0.42$ 个百分点，而快 4.3–4.6 倍的 Prefix-KV（每次触发 218–234 ms）在 Llama NLU++ 上折损 1.00 个百分点，同时在 BlendATIS $K=3$ 上仍保持高于 PoE 14.6 个百分点的增益。
+**验证权衡与最坏情况遗憾。** 图 3a 与表 9 量化了子集验证的适用区间。在 Qwen2.5 MixSNIPS Test 与 BlendSNIPS ZO 构成的线性混合流量 $A_s(q) = (1-q)A_s^{\text{ID}} + q A_s^{\text{OOD}}$ 上，CompPoE (Full) 在 OOD 比例 $q \approx 24.3\%$ 时反超 Margin PoE，而 Subset Always-D 在 $q \approx 31.6\%$ 以上领先。在所有被评估的固定策略 $\mathcal{P}$ 上计算最坏情况遗憾 $R_s = \max_{q \in [0, 1]}[\max_{j \in \mathcal{P}} A_j(q) - A_s(q)]$，CompPoE (Full) 取得最低遗憾（**0.39%**，对比 Subset Always-D 的 0.54%、Linear MoE 的 1.28% 与 Margin PoE 的 1.51%）。未验证的 Subset Always-D 在 NLU++ 上掉点 1.59%、在域内集掉点 0.72%，而 Margin PoE 在 BlendATIS ZO 上落后其 6.6%。精确 $K$ 验证（式 5）将 NLU++/域内掉点控制在 $\le 0.42\%$，而快 4.3–4.6 倍的 Prefix-KV（每次触发 218–234 ms）在 Llama NLU++ 上折损 1.00%，同时在 BlendATIS $K=3$ 上仍保持高于 PoE 14.6%的增益。
 
-**权重敏感性与服务边界。** 扫描 $\ell_D + \lambda \ell_G$（图 3b）表明，$\lambda=2$ 能提升由 View G 主导的 NLU++（+0.46–0.68 个百分点）与 MixATIS Test（+1.21 个百分点），却会损害 BlendATIS OOD（$\lambda=2$ 时 $-0.80$ 个百分点，$\lambda=4$ 时 $-1.78$ 个百分点）与 MixSNIPS；无参等权 $\lambda=1$ 无需调参即在 MixSNIPS/BlendSNIPS 达到峰值。双秩 16 推理仅占用 17.9 GiB 显存（单张 24 GB GPU 即可部署），在单卡 A100-40GB 上批量端到端延迟为 MixSNIPS 0.39 秒/句、MixATIS 1.04 秒/句（表 6），定位为高精度批处理 SLU，而非 50 ms 以内的实时语音流式场景（单句在线 View G 延迟 4.32 秒）。
+**权重敏感性与服务边界。** 扫描 $\ell_D + \lambda \ell_G$（图 3b）表明，$\lambda=2$ 能提升由 View G 主导的 NLU++（+0.46%–0.68%）与 MixATIS Test（+1.21%），却会损害 BlendATIS OOD（$\lambda=2$ 时 $-0.80\%$，$\lambda=4$ 时 $-1.78\%$）与 MixSNIPS；无参等权 $\lambda=1$ 无需调参即在 MixSNIPS/BlendSNIPS 达到峰值。双秩 16 推理仅占用 17.9 GiB 显存（单张 24 GB GPU 即可部署），在单卡 A100-40GB 上批量端到端延迟为 MixSNIPS 0.39 秒/句、MixATIS 1.04 秒/句（表 6），定位为高精度批处理 SLU，而非 50 ms 以内的实时语音流式场景（单句在线 View G 延迟 4.32 秒）。
 
 ---
 

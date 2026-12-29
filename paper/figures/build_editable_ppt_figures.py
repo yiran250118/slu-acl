@@ -406,7 +406,7 @@ def build_slide2_fig2(prs):
     add_round_rect(slide, bx, oy + 0.06, bw, 5.24, fill=C_WHITE, border=C_BORDER_LT, border_pt=1.2, radius=0.05, dashed=True)
     add_textbox(
         slide, bx + 0.06, oy + 0.14, bw - 0.12, 0.50,
-        "Single Frozen LLM Backbone\n(7B–8B, 17.9 GiB bf16)",
+        "Single Frozen LLM Backbone\n(Shared Frozen Weights W_0)",
         font_pt=13.5, bold=True, color=C_INK,
     )
 
