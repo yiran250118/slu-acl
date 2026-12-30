@@ -1,0 +1,250 @@
+\section{实现细节、基准构建与运行开销}
+\label{app:impl}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.95}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{A100-40GB 性能档案（Llama-3.1-8B）} & \textbf{实测值} \\
+\midrule
+峰值推理 / 训练显存 ($2{\times}r{=}16$) & 17.9 / 28.4--31.2\,GiB \\
+批量 View~D / G（batch 16/32） & 16.6 / 275.9\,ms/句 \\
+批量 PoE（一致时 $0$\,ms） & 39.2\,ms/句（分摊） \\
+单句在线：View~D / View~G & 90.0\,ms / 4.32\,s/句 \\
+JSON 自动机兜底（掩码 / 失败总耗时） & 0.74\,ms/步 / 6.29\,s/次 \\
+式~\eqref{eq:verify} 验证（单次触发 / 域内分摊） & 1.01\,s / +10--13\,ms \\
+Prefix-KV 验证（SNIPS / ATIS） & 217.8 / 234.0\,ms \\
+\ \ 分摊 SNIPS / ATIS / BlendATIS & +2.2 / +3.0 / +23.6\,ms \\
+端到端批量总延迟 SNIPS / ATIS & 0.39 / 1.04\,s/句 \\
+\bottomrule
+\end{tabular}}
+\caption{单卡显存与运行延迟档案（1$\times$ A100-40GB，bfloat16，SDPA）。共享前缀 KV 缓存验证较式~\eqref{eq:verify} 将单次触发延迟降低 $4.3$--$4.6{\times}$，同时峰值推理显存（17.9\,GiB）可装入单张 24\,GB GPU；端到端批量延迟已包含 PEFT 适配器切换开销（21.6\,ms/批）。}
+\label{tab:app-systems}
+\end{table}
+
+\paragraph{统一 LoRA 与 BIO-CRF 训练配置。}
+所有模型均以 bfloat16 冻结基础 LLM（Llama-3.1-8B-Instruct 或 Qwen2.5-7B-Instruct），并在全部七个注意力与 MLP 投影层上挂载秩 16（$\alpha{=}32$，dropout $0.05$）LoRA 适配器（Llama 合计 $83.9$M，Qwen2.5 合计 $80.7$M）。View~D 使用 AdamW 优化器（峰值学习率 $1\times 10^{-4}$，分类头 $10{\times}$ 学习率，余弦调度，5\% 预热，批大小 48），在精确联合 NLL 目标下于 MixATIS/MixSNIPS 训练 2 轮、NLU++ 训练 5 轮；其 BIO-CRF 头在 MixATIS 含 703K 参数（Qwen2.5 为 618K）、MixSNIPS 为 359K、NLU++ 为 399K。View~G 使用教师强制交叉熵（学习率 $2\times 10^{-4}$，批大小 32），在 MixATIS 训练 2 轮、MixSNIPS 训练 1 轮、NLU++ 训练 4 轮。主实验使用种子 42（容量对照配对种子 42 与 123），贪心解码上限 256 个新词元，MixATIS/MixSNIPS 按最优 Dev OA 选点，NLU++ 取最终轮（无独立验证集），全部在 PyTorch/Transformers/PEFT 的 bfloat16 下执行。在 NLU++ 上，RoBERTa-base（125M）训练 25 轮（BIO+BCE），同容量 ECLM-8B（$r{=}32$，83.9M）遵循 \citet{yin-etal-2025-eclm}。
+
+\paragraph{基准划分构建与 NLU++ 对齐。}
+未见双子句保留集过滤单意图 JointBERT 测试集 \citep{chen-2019-jointbert}，剔除任何出现在 Mix Train/Dev 中的子句，并以“and”确定性配对不同意图的子句（ATIS $n{=}210$，SNIPS $n{=}333$）。在 BlendX v1.0 \citep{yoon-etal-2024-blendx} 上，零重叠（ZO）剔除了所有出现在归一化 Mix Train $\cup$ Dev $\cup$ Test 中的话语（BlendATIS：793 条 ZO，其中 685 条为词表内——500 条 $K{=}2$、185 条 $K{=}3$——另 108 条含词表外 \texttt{atis\_day\_name}；BlendSNIPS：1,796 条 ZO——1,222 条 $K{=}2$、574 条 $K{=}3$）。在 NLU++ \citep{casanueva-etal-2022-nlu} 上，将原始字符级银行与酒店槽位转换为标点分离的词级 BIO 序列后得到 $n{=}3{,}077$ 条干净对齐的话轮（原始 3,080 条中有 3 条存在空/不可对齐跨度偏移而剔除），将官方 20 折分组为 5 个互斥测试分区（0--3、4--7、8--11、12--15、16--19）且不做验证集选点。
+
+\paragraph{惰性字节级前缀自动机与提示模板。}
+我们将词元 UTF-8 字节索引为 1 字节和 2 字节前缀表，仅在无约束贪心解码失败时启用，以强制精确词边界子串、从 1 开始的左至右出现序号（消歧重复子串）、严格非重叠跨度、合法标签体系以及话语词元预算内的必然有限终止（超过 99\% 的掩码步耗时 $<0.1$\,ms）。由于每个合法词级 BIO 序列与排序后的非重叠 \texttt{[text, occ, entity, role]} 四元组之间存在唯一映射，自动机在固定词切分下建立了规范槽位序列化与合法 BIO 序列间的一一双射（独立于意图列表）。View~G 采用对话模板，用户消息为 \texttt{"Utterance: \{x\}"}，系统提示词要求仅输出键顺序为 \texttt{slots} 与 \texttt{intents} 的合法 JSON 对象（其中 \texttt{slots} 为按从左到右原文顺序排列的 \texttt{[text,occurrence,entity,role]} 列表，出现序号从 1 起计且无重叠重复，英文原文见英文版附录 A）。View~D 输入格式为 \texttt{"Read the utterance and identify its intents and word-level slots.\textbackslash nUtterance: \{x\}\textbackslash nPossible intents: \{rotated\_intents\}\textbackslash nRead the same utterance again:\textbackslash n\{x\}"}，意图按 $\mathrm{SHA256}(x) \bmod |\mathcal{I}|$ 确定性轮转（表~\ref{tab:app-arch-ablation} 中的无意图列表对照实验已移除该项）。
+
+\paragraph{评测协议与归档溯源。}
+View~G 交叉打分对完整规范 JSON 槽位段或意图段（含结构分隔符与闭合括号/EOS，无长度归一化，双候选采用完全相同的无约束 logits，平局确定性偏向 View~G）的无约束教师强制词元对数概率求和。Dev-Cal 在 $\{0.1, 0.25, 0.5, 1.0, 2.0, 4.0\}$ 上网格搜索标量权重对 $(\alpha_S, \alpha_I)$ 以最大化 $\ell_D + \alpha \ell_G$ 的 Dev OA。在式~\eqref{eq:verify} 精确 $|I_D|$ 验证中，View~G 固定前缀至 \texttt{"slots": $S_G$, "intents": [}，并在意图数组前缀自动机下解码（仅允许合法标签、不可重复、输出满 $|I_D|$ 个前抑制 \texttt{]} 并在达到 $|I_D|$ 时强制闭合）。
+
+我们清晰隔离了四套评测归档以确保每项对比均严格配对：(i)~主 BIO-CRF 归档（表~\ref{tab:nlupp}--\ref{tab:ood}、\ref{tab:app-ver-ablation}--\ref{tab:app-mcnemar}）；(ii)~配对 BIO-CRF 仲裁规则归档（表~\ref{tab:mech}，与表~\ref{tab:main}--\ref{tab:ood} 存在 1--3 条 bfloat16 批处理漂移差异）；(iii)~批量容量对照归档（表~\ref{tab:controls}b--c 与表~\ref{tab:app-ctrl-mcnemar}，在相同 batch-32 推理下配对种子 $42,123$，与表~\ref{tab:main}--\ref{tab:ood} 差异 $\le 1$ 条；Fold~0 隔离对照在同一匹配调度下独立训练）；以及 (iv)~已保存的 Two-Read Echo 线性头交叉打分归档（表~\ref{tab:app-prop1}），完整保留了全部 1,821 条分歧的逐条 $(\ell_D, \ell_G)$ 对数概率。全部训练、自动机与审计脚本均随论文开源。
+
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{0.94}
+\setlength{\tabcolsep}{4.8pt}
+\begin{tabular}{@{}l cccc@{}}
+\toprule
+\textbf{MixATIS 架构消融（Llama-3.1-8B）} & \textbf{Dev OA} & \textbf{Test OA} & \textbf{Unseen OA} & \textbf{BlendATIS IV IA} \\
+\midrule
+Single-Read Causal（线性 BIO，无 CRF） & 61.26 & 45.89 & 55.24 & 78.69 \\
+Two-Read Echo（线性 BIO，无 CRF） & \textbf{82.48} & \textbf{49.64} & \textbf{64.29} & \textbf{80.88} \\
+\midrule
+无意图列表：View~D (BIO-CRF) & 79.18 & 48.55 & 63.81 & 81.17 \\
+无意图列表：CompPoE Full (BIO-CRF) & \textbf{89.59} & \textbf{60.14} & \textbf{70.00} & \textbf{83.50} \\
+\midrule
+View~G 意图优先（Unseen/BlendATIS 修复 21/195 次） & \textbf{86.96} & \textbf{60.39} & 65.71 & 70.51 \\
+View~G 槽位优先（Unseen/BlendATIS 修复 7/165 次） & 84.45 & 59.54 & \textbf{70.95} & \textbf{72.70} \\
+\bottomrule
+\end{tabular}
+\caption{MixATIS 架构与提示对称性消融（Llama-3.1-8B）。线性 BIO 表示不含 CRF 的线性词分类头；BIO-CRF 表示统一的 BIO 掩码 CRF 头与精确联合 NLL；BlendATIS IV 为词表内 BlendATIS 意图准确率（$n{=}685$）。修复次数统计 Unseen（$n{=}210$）/ BlendATIS（$n{=}1{,}125$）上的惰性自动机触发次数。}
+\label{tab:app-arch-ablation}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c c cc cc c@{}}
+\toprule
+\textbf{归档交叉打分划分} & \textbf{组件} & \textbf{Self-Conf / Lin.} & \textbf{分歧数} & \textbf{全部一致率} & \textbf{尖锐 ($\Delta{\ge}4$)} & \textbf{尖锐一致率} & \textbf{满足界} & \textbf{界内一致率} \\
+\midrule
+MixSNIPS Dev (Llama, $n{=}2{,}198$) & 意图 / 槽位 & 85.03 / 84.99 & 33 / 300 & 100.0\% / 95.3\% & 9 / 77 & 100.0\% / 100.0\% & 6 / 73 & 100.0\% / 100.0\% \\
+MixSNIPS Test (Llama, $n{=}2{,}199$) & 意图 / 槽位 & 86.36 / 86.86 & 74 / 285 & 100.0\% / 94.0\% & 18 / 71 & 100.0\% / 100.0\% & 15 / 68 & 100.0\% / 100.0\% \\
+BlendSNIPS OOD (Llama, $n{=}2{,}615$) & 意图 & 94.76 / 94.76 & 178 & 98.9\% & 65 & 100.0\% & 36 & 100.0\% \\
+MixATIS Dev (Llama, $n{=}759$) & 意图 / 槽位 & 87.75 / 88.01 & 41 / 103 & 95.1\% / 99.0\% & 22 / 61 & 100.0\% / 98.4\% & 19 / 58 & 100.0\% / 100.0\% \\
+MixATIS Test (Llama, $n{=}828$) & 意图 / 槽位 & 57.00 / 57.25 & 161 / 201 & 98.8\% / 99.0\% & 121 / 129 & 100.0\% / 99.2\% & 112 / 114 & 100.0\% / 100.0\% \\
+BlendATIS OOD (Llama, $n{=}1{,}125$) & 意图 & 77.78 / 77.96 & 143 & 98.6\% & 56 & 100.0\% & 46 & 100.0\% \\
+NLU++ Holdout (Llama, $n{=}304$) & 意图 / 槽位 & 67.43 / 66.78 & 122 / 33 & 95.9\% / 97.0\% & 19 / 8 & 94.7\% / 100.0\% & 16 / 8 & 100.0\% / 100.0\% \\
+NLU++ Holdout (Qwen2.5, $n{=}304$) & 意图 / 槽位 & 67.11 / 67.11 & 110 / 37 & 90.9\% / 89.2\% & 9 / 7 & 100.0\% / 100.0\% & 9 / 7 & 100.0\% / 100.0\% \\
+\midrule
+汇总（14 组分歧集合） & 全部 & -- & 1,821 & 96.6\% & 672 & 99.6\% & 587 & 100.0\% \\
+\bottomrule
+\end{tabular}}
+\caption{命题~1 第 (2) 部分在已保存的 Two-Read Echo 线性头交叉打分归档上的实证验证（14 组共 1,821 条未过滤分歧）。在同一归档上对比未归一化线性池化（Lin.）与置信度选择（Self-Conf；表~\ref{tab:mech} 评测的是独立的 BIO-CRF 归档）；每个划分均严格满足 $|\text{Lin.}-\text{Self-Conf}| \le N_{\text{diff}}$。满足界（$\Delta_D,\Delta_G{\ge}4$ 且 $\max(A_D,A_G)/\min(A_D,A_G){>}1.0187$）覆盖了 587/1,821（32.2\%）的全部纠纷与 587/672（87.4\%）的尖锐纠纷，一致率 100.0\%，界外尖锐纠纷中亦有 82/85（96.5\%）一致。}
+\label{tab:app-prop1}
+\end{table*}
+
+\section{验证变体、逐折细分与显著性检验}
+\label{app:perseed}
+
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{0.94}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l cccccc@{}}
+\toprule
+\textbf{测试套件 (BIO-CRF)} & \textbf{划分 / 指标} & \textbf{PoE} & \textbf{Exact-$K$} & \textbf{Prefix-KV} & \textbf{Canon-KV} & \textbf{$2{\to}3$ Always-D} & \textbf{Subset Always-D} \\
+\midrule
+Llama MixATIS & Test / Unseen OA & \textbf{59.90} / 68.57 & \textbf{59.90} / 69.05 & 59.66 / \textbf{69.52} & 59.54 / 68.57 & 59.42 / 68.57 & 59.18 / 69.52 \\
+Llama BlendATIS & All / ZO / $K{=}3$ & 73.5 / 66.8 / 58.4 & 77.0 / 71.8 / 72.4 & \textbf{77.1} / \textbf{71.9} / \textbf{73.0} & 76.0 / 70.9 / 70.3 & 76.2 / 70.7 / 76.8 & 77.7 / 73.4 / 76.8 \\
+Llama MixSNIPS & Test / Unseen OA & \textbf{86.49} / 85.59 & 86.31 / 85.59 & 86.18 / \textbf{85.89} & 86.13 / \textbf{85.89} & 86.08 / 84.98 & 85.77 / 85.59 \\
+Llama BlendSNIPS & All / ZO / $K{=}3$ & 93.9 / 92.0 / 85.2 & 94.3 / 92.7 / 86.6 & \textbf{94.6} / \textbf{93.1} / 87.5 & 94.5 / 93.0 / \textbf{88.2} & 94.3 / 92.5 / 88.3 & 94.6 / 93.2 / 88.3 \\
+Llama NLU++ & 5 折汇总 OA & \textbf{72.60} & 72.18 & 71.60 & 71.34 & 71.99 & 71.01 \\
+Qwen MixATIS/Bl. & Test / All / $K{=}3$ & \textbf{56.5} / 73.5 / 61.1 & 56.2 / 75.0 / 67.0 & 56.3 / 75.5 / 67.6 & 56.3 / \textbf{76.3} / \textbf{69.7} & 56.3 / 75.4 / 74.6 & 56.0 / 76.4 / 74.6 \\
+Qwen MixSNIPS/Bl. & Test / All / $K{=}3$ & \textbf{86.7} / 94.0 / 87.1 & 86.5 / \textbf{94.7} / \textbf{90.4} & 86.5 / \textbf{94.7} / -- & -- & -- & 86.4 / 94.9 / 91.3 \\
+Qwen NLU++ & 5 折汇总 OA & \textbf{71.37} & 71.21 & -- & -- & -- & 70.69 \\
+\bottomrule
+\end{tabular}}
+\caption{BIO-CRF 套件上的验证设计消融。加粗标记 PoE / 验证变体中的最优值（不含未验证 Subset Always-D 与基数门控启发式）。Prefix-KV 在一次共享前缀 KV 前向中将未出现候选追加在 $S_G{+}I_G$ 后（比式~\eqref{eq:verify} 快 $4.3$--$4.6{\times}$）；Canon-KV 按字母序插入各候选；$2{\to}3$ Always-D 仅当 $|I_G|{=}2, |I_D|{=}3$ 时触发；空白格未在 Qwen2.5 上评测。图~\ref{fig:regimes}a 所绘 Qwen2.5 ID/ZO 精确 IA 端点：PoE 97.27/92.59，Full 96.91/93.71，Subset Always-D 96.73/94.10，Linear MoE 96.63/92.82，View~D 95.95/90.81，View~G 96.45/89.70。}
+\label{tab:app-ver-ablation}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l cccccc ccccc@{}}
+\toprule
+& \multicolumn{6}{c}{\textbf{Llama-3.1-8B BIO-CRF（OA \% 与 PoE IA）}} & \multicolumn{5}{c}{\textbf{Qwen2.5-7B BIO-CRF（OA \% 与 PoE IA）}} \\
+\cmidrule(lr){2-7}\cmidrule(lr){8-12}
+\textbf{NLU++ 分桶 ($n$)} & \textbf{View~D} & \textbf{View~G} & \textbf{Forced} & \textbf{PoE} & \textbf{Full} & \textbf{IA (PoE)} & \textbf{View~D} & \textbf{View~G} & \textbf{MoE} & \textbf{PoE} & \textbf{IA (PoE)} \\
+\midrule
+$K{=}0$ (361) & 65.93 & 70.08 & 70.91 & \textbf{71.75} & \textbf{71.75} & 94.18 & 63.71 & 67.59 & 69.25 & \textbf{69.53} & 93.63 \\
+$K{=}1$ (705) & 78.01 & 79.86 & 75.04 & \textbf{82.41} & 81.99 & 87.66 & 78.58 & 80.85 & \textbf{83.26} & \textbf{83.26} & 87.52 \\
+$K{=}2$ (1,025) & 65.17 & 70.93 & 64.29 & \textbf{73.76} & 73.37 & 82.05 & 66.44 & 71.02 & 71.22 & \textbf{71.80} & 80.00 \\
+$K{=}3$ (616 / 615) & 58.93 & 67.05 & 57.47 & \textbf{68.83} & 68.02 & 74.84 & 61.14 & 63.74 & 66.99 & \textbf{67.97} & 72.85 \\
+$K{\ge}4$ (370 / 371) & 49.46 & 52.43 & 45.14 & \textbf{57.84} & 57.57 & 62.97 & 46.90 & 48.52 & 53.91 & \textbf{54.99} & 60.38 \\
+\midrule
+全部话轮 (3,077) & 65.06 & 69.87 & 63.86 & \textbf{72.60} & 72.18 & 81.02 & 65.49 & 68.70 & 70.82 & \textbf{71.37} & 79.53 \\
+\bottomrule
+\end{tabular}}
+\caption{NLU++ 5 折 OOF 按意图数量分桶的 OA（\%）与 PoE IA（\%）。Margin PoE 在 Llama-3.1-8B 与 Qwen2.5-7B 两个主干的每一个分桶 $K{=}0$--$4+$ 上均同时超越 View~D 与 View~G（有 1 条样本在去重前含重复标签字符串，故 $K{=}3/K{\ge}4$ 计数为 616/370 对比 615/371）。}
+\label{tab:app-nlupp-k}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.85}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c cc cccccc c@{}}
+\toprule
+\textbf{主干模型} & \textbf{折次} & $n$ & \textbf{RoBERTa} & \textbf{ECLM-8B} & \textbf{View~D} & \textbf{View~G} & \textbf{$2{\times}$G} & \textbf{MoE} & \textbf{PoE} & \textbf{Full} & \textbf{$\kappa \downarrow$} \\
+\midrule
+\multirow{6}{*}{Llama-3.1-8B BIO-CRF} & Fold 0 (0--3) & 611 & 68.58 & 68.09 & 63.67 & 69.39 & 69.07 & 69.89 & \textbf{70.21} & 70.05 & .579 \\
+& Fold 1 (4--7) & 618 & 72.01 & 72.65 & 63.75 & 70.39 & 72.01 & \textbf{72.82} & 72.33 & 71.68 & .537 \\
+& Fold 2 (8--11) & 618 & 66.50 & 68.77 & 64.08 & 67.80 & 69.58 & \textbf{70.71} & \textbf{70.71} & 70.06 & .565 \\
+& Fold 3 (12--15) & 617 & 72.45 & 73.42 & 66.77 & 70.99 & 73.91 & 74.55 & \textbf{75.20} & 74.72 & .457 \\
+& Fold 4 (16--19) & 613 & 70.31 & 70.80 & 67.05 & 70.80 & 71.62 & 74.06 & \textbf{74.55} & 74.39 & .510 \\
+\cmidrule(lr){2-12}
+& 汇总 OOF & 3,077 & 69.97 & 70.75 & 65.06 & 69.87 & 71.24 & 72.41 & \textbf{72.60} & 72.18 & .530 \\
+\midrule
+\multirow{6}{*}{Qwen2.5-7B BIO-CRF} & Fold 0 (0--3) & 611 & -- & -- & 66.94 & 66.94 & -- & 70.05 & \textbf{70.54} & \textbf{70.54} & .541 \\
+& Fold 1 (4--7) & 618 & -- & -- & 64.56 & 70.39 & -- & 71.04 & \textbf{71.20} & \textbf{71.20} & .493 \\
+& Fold 2 (8--11) & 618 & -- & -- & 63.75 & 68.28 & -- & 69.26 & \textbf{70.06} & 69.90 & .575 \\
+& Fold 3 (12--15) & 617 & -- & -- & 65.32 & 68.56 & -- & 71.47 & \textbf{72.61} & 71.96 & .437 \\
+& Fold 4 (16--19) & 613 & -- & -- & 66.88 & 69.33 & -- & 72.27 & \textbf{72.43} & \textbf{72.43} & .508 \\
+\cmidrule(lr){2-12}
+& 汇总 OOF & 3,077 & -- & -- & 65.49 & 68.70 & -- & 70.82 & \textbf{71.37} & 71.21 & .511 \\
+\bottomrule
+\end{tabular}}
+\caption{NLU++ 5 折交叉验证逐折明细（OA \%）。惰性兜底修复了 100\% 的非法 View~G 解析；Llama Margin PoE 在全部 5/5 折上击败同容量同构 $2{\times}$G（汇总胜负 $186{:}144$，$p{=}0.0239$；单 Fold~4 为 $40{:}22$，$p{=}0.030$）。}
+\label{tab:app-nlupp-folds}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.83}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c cc cc cc cc@{}}
+\toprule
+& & & \multicolumn{2}{c}{\textbf{vs.\ 无验证}} & \multicolumn{2}{c}{\textbf{vs.\ View~D}} & \multicolumn{2}{c}{\textbf{vs.\ View~G}} & \multicolumn{2}{c}{\textbf{vs.\ Forced-$|I_D|$}} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
+\textbf{基准 / 划分} & \textbf{指标} & $n$ & \textbf{胜:负} & \textbf{$p$ 值} & \textbf{胜:负} & \textbf{$p$ 值} & \textbf{胜:负} & \textbf{$p$ 值} & \textbf{胜:负} & \textbf{$p$ 值} \\
+\midrule
+MixATIS Dev (Llama) & OA & 759 & 0:1 & 1.0 & 62:13 & $8.4{\times}10^{-9}$ & 37:15 & $3.2{\times}10^{-3}$ & 13:0 & $2.4{\times}10^{-4}$ \\
+MixATIS Test (Llama) & OA & 828 & 0:0 & 1.0 & 96:1 & $1.2{\times}10^{-27}$ & 32:29 & .80 & 40:5 & $7.9{\times}10^{-8}$ \\
+MixSNIPS Test (Llama, PoE$^\dagger$) & OA & 2,199 & -- & -- & 86:10 & $3.2{\times}10^{-16}$ & 109:56 & $4.5{\times}10^{-5}$ & -- & -- \\
+MixSNIPS Test (Llama, Full) & OA & 2,199 & 0:4 & .125 & 83:10 & $1.8{\times}10^{-15}$ & 109:59 & $1.4{\times}10^{-4}$ & 25:3 & $2.7{\times}10^{-5}$ \\
+MixSNIPS Test (Qwen2.5, PoE) & OA & 2,199 & 4:0$^*$ & .125 & 76:11 & $4.2{\times}10^{-13}$ & 112:45 & $8.9{\times}10^{-8}$ & -- & -- \\
+MixSNIPS Test (Qwen2.5, Full) & OA & 2,199 & 0:4 & .125 & 72:11 & $3.9{\times}10^{-12}$ & 112:49 & $7.5{\times}10^{-7}$ & -- & -- \\
+NLU++ 5 折 OOF (Llama, PoE) & OA & 3,077 & 18:5$^*$ & .011 & 289:57 & $1.7{\times}10^{-38}$ & 199:115 & $2.5{\times}10^{-6}$ & -- & -- \\
+NLU++ 5 折 OOF (Llama, Full) & OA & 3,077 & 5:18 & .011 & 271:52 & $7.0{\times}10^{-37}$ & 204:133 & $1.3{\times}10^{-4}$ & 283:27 & $5.6{\times}10^{-55}$ \\
+NLU++ 5 折 OOF (Qwen2.5, PoE) & OA & 3,077 & 11:6$^*$ & .332 & 275:94 & $1.0{\times}10^{-21}$ & 202:120 & $5.7{\times}10^{-6}$ & -- & -- \\
+\midrule
+BlendATIS All (Llama) & IA & 1,125 & 40:1 & $3.8{\times}10^{-11}$ & 50:15 & $1.6{\times}10^{-5}$ & 81:10 & $5.9{\times}10^{-15}$ & 42:3 & $8.7{\times}10^{-10}$ \\
+BlendATIS ZO (Llama) & IA & 793 & 40:1 & $3.8{\times}10^{-11}$ & 33:15 & .0133 & 79:8 & $8.4{\times}10^{-16}$ & 32:2 & $6.9{\times}10^{-8}$ \\
+BlendATIS $K{=}3$ (Llama) & IA & 185 & 26:0 & $3.0{\times}10^{-8}$ & 16:8 & .152 & 39:4 & $3.1{\times}10^{-8}$ & 19:2 & $2.2{\times}10^{-4}$ \\
+BlendATIS ZO (Qwen BIO-CRF) & IA & 793 & 24:1 & $1.5{\times}10^{-6}$ & 23:18 & .533 & 83:15 & $1.4{\times}10^{-12}$ & 9:0 & $3.9{\times}10^{-3}$ \\
+BlendSNIPS ZO (Llama) & IA & 1,796 & 13:1 & $1.8{\times}10^{-3}$ & 85:21 & $2.6{\times}10^{-10}$ & 68:17 & $2.2{\times}10^{-8}$ & 110:3 & $4.6{\times}10^{-29}$ \\
+BlendSNIPS $K{=}3$ (Llama) & IA & 574 & 8:0 & $7.8{\times}10^{-3}$ & 43:11 & $1.4{\times}10^{-5}$ & 28:13 & .028 & 53:1 & $6.1{\times}10^{-15}$ \\
+BlendSNIPS All (Qwen2.5) & IA & 2,615 & 27:9 & $3.9{\times}10^{-3}$ & 68:20 & $2.8{\times}10^{-7}$ & 91:22 & $3.7{\times}10^{-11}$ & -- & -- \\
+BlendSNIPS ZO (Qwen2.5) & IA & 1,796 & 27:7 & $8.2{\times}10^{-4}$ & 65:13 & $1.8{\times}10^{-9}$ & 91:19 & $1.9{\times}10^{-12}$ & -- & -- \\
+BlendSNIPS $K{=}3$ (Qwen2.5) & IA & 574 & 19:0 & $3.8{\times}10^{-6}$ & 33:8 & $1.1{\times}10^{-4}$ & 44:8 & $4.0{\times}10^{-7}$ & -- & -- \\
+\bottomrule
+\end{tabular}}
+\caption{CompPoE (Full)（以及 $^*$PoE vs.\ Full；$^\dagger$表~\ref{tab:mech} 配对归档）相对各对照系统的精确配对双侧 McNemar 检验。胜负差与表~\ref{tab:nlupp}--\ref{tab:mech} 精确吻合。所有 $p$ 值为未校正配对精确检验；在全部 63 个单元格（61 对不重复配对）的 Holm--Bonferroni 校正下，所有 $p{\le}1.4{\times}10^{-4}$ 的核心 NLU++、MixSNIPS 与 BlendX 增益仍显著（$p_{\text{Holm}}{<}0.01$），边际 OOD 领先（$p{\in}[0.008,0.028]$）属于探索性结果。对比 Linear MoE / Linear MoE+Verify：PoE 在 Llama（$21{:}8$，$p{=}0.024$）与 Qwen2.5（$24{:}10$，$p{=}0.024$）的 MixSNIPS Test 上显著领先 Linear MoE；CompPoE Full 在 Llama BlendSNIPS All/ZO/$K{=}3$ 上领先 Linear MoE+Verify（$p{\le}0.039$），BlendATIS 上无显著差异（$p{\ge}0.45$）。}
+\label{tab:app-mcnemar}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.82}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l c ccc ccc cc cc@{}}
+\toprule
+& & \multicolumn{3}{c}{\textbf{准确率 (OA / IA \%)}} & \multicolumn{3}{c}{\textbf{Oracle 并集 / $\kappa\downarrow$}} & \multicolumn{2}{c}{\textbf{vs.\ $2{\times}$View~D}} & \multicolumn{2}{c}{\textbf{vs.\ $2{\times}$View~G}} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-10}\cmidrule(lr){11-12}
+\textbf{对照划分（Llama-3.1-8B）} & $n$ & \textbf{$2{\times}$D} & \textbf{$2{\times}$G} & \textbf{D+G} & \textbf{$2{\times}$D} & \textbf{$2{\times}$G} & \textbf{D+G} & \textbf{胜:负} & \textbf{$p$ 值} & \textbf{胜:负} & \textbf{$p$ 值} \\
+\midrule
+NLU++ 5 折 OOF (PoE) & 3,077 & -- & 71.24 & \textbf{72.60} & -- & 74.8 / .766 & \textbf{77.8 / .530} & -- & -- & 186:144 & .0239 \\
+MixSNIPS Dev (PoE / Full) & 2,198 & 84.03 & 84.44 & \textbf{86.03} & 86.1 / .765 & 86.5 / .768 & \textbf{88.4 / .651} & 62:18 & $8.1{\times}10^{-7}$ & 77:42 & $1.7{\times}10^{-3}$ \\
+MixSNIPS Test (PoE) & 2,199 & 84.49 & 85.68 & \textbf{86.54} & 87.4 / .693 & 87.8 / .737 & \textbf{89.5 / .566} & 66:21 & $1.4{\times}10^{-6}$ & 77:58 & .121 \\
+MixSNIPS Test (Full) & 2,199 & 84.49 & 85.68 & \textbf{86.36} & 87.4 / .693 & 87.8 / .737 & \textbf{89.5 / .566} & 63:22 & $9.8{\times}10^{-6}$ & 77:62 & .235 \\
+MixSNIPS Unseen (PoE / Full) & 333 & 84.38 & 84.08 & \textbf{85.59} & 88.0 / .624 & 88.3 / .686 & \textbf{88.9} / .633 & 9:5 & .424 & 13:8 & .383 \\
+BlendSNIPS All (PoE) & 2,615 & 92.24 & 92.54 & \textbf{93.84} & 94.3 / .669 & 94.2 / .698 & \textbf{95.8 / .478} & 88:46 & $3.6{\times}10^{-4}$ & 63:29 & $5.1{\times}10^{-4}$ \\
+BlendSNIPS All (Full) & 2,615 & 92.24 & 92.54 & \textbf{94.26} & 94.3 / .669 & 94.2 / .698 & \textbf{95.8 / .478} & 86:33 & $1.3{\times}10^{-6}$ & 74:29 & $1.1{\times}10^{-5}$ \\
+BlendSNIPS ZO (PoE) & 1,796 & 89.92 & 90.03 & \textbf{91.93} & 92.7 / .650 & 92.4 / .679 & -- & 80:44 & $1.6{\times}10^{-3}$ & 62:28 & $4.4{\times}10^{-4}$ \\
+BlendSNIPS ZO (Full) & 1,796 & 89.92 & 90.03 & \textbf{92.59} & 92.7 / .650 & 92.4 / .679 & -- & 79:31 & $5.3{\times}10^{-6}$ & 73:27 & $4.7{\times}10^{-6}$ \\
+BlendSNIPS $K{=}3$ (Full) & 574 & 83.45 & 84.32 & \textbf{86.59} & 88.5 / .585 & 88.5 / .644 & -- & 38:20 & .0247 & 32:19 & .0919 \\
+\bottomrule
+\end{tabular}}
+\caption{NLU++ 与 MixSNIPS 同容量同构对照实验的精确双侧 McNemar 检验与多样性细分（83.9M LoRA，Llama-3.1-8B）。补充表~\ref{tab:controls}b--c；$2{\times}$D 与 $2{\times}$G 在相同批量推理下以 Margin PoE 配对种子 $42$ 与 $123$。双错率等于 $100\% - \text{Oracle 并集}$（NLU++ 5 折：D+G 22.20\% 对比 $2{\times}$G 25.19\%；MixSNIPS Test：10.50\% 对比 12.19--12.55\%；BlendSNIPS All：4.21\% 对比 5.70--5.81\%）。在全部 19 个单元格的 Holm--Bonferroni 校正下，MixSNIPS Dev vs.\ $2{\times}$G（$p_{\text{Holm}}{=}0.014$）以及所有 $p{\le}1.6{\times}10^{-3}$ 的 BlendSNIPS/Dev/Test 胜出均保持显著（$p_{\text{Holm}}{<}0.02$）；5 折 NLU++ vs.\ $2{\times}$G 在全部 5/5 折胜出并达 $p{=}0.0239$（19 组全局校正 $p_{\text{Holm}}{=}0.167$）。}
+\label{tab:app-ctrl-mcnemar}
+\end{table*}
+
+\paragraph{权重敏感性、提示对称性与路由基线。}
+如图~\ref{fig:regimes}b 所示，在 Llama BIO-CRF 上扫描 $\ell_D + \lambda \ell_G$（$\lambda \in \{0.25, 0.5, 1.0, 2.0, 4.0\}$）证实无参等权（$\lambda{=}1$）正好处于 MixSNIPS Test（86.49\%）与 BlendSNIPS All（93.88\%）的精确峰值，并在 MixATIS Test 与 BlendATIS OOD 之间取得平衡。将 View~D 的轮转意图列表加入 View~G 后，BlendATIS $K{=}3$ IA 仍仅为 63.78\%（漏报占比 95.5\%），Margin PoE 依然显著优于提示对齐的 View~G（$p{=}2.2{\times}10^{-4}$）。对比 MixATIS Test 零损失（59.90\% OA）的路由基线，View-D 置信度路由需要 $\tau{=}0.999$（BlendATIS $K{=}3$ 仅达 60.0\%），PoE 边际加分（$+4$）仅达 64.3\%，均大幅落后于无阈值 CompPoE (Full) 的 72.43\%（将 BlendATIS 漏报率由 $12.7\%$ 降至 $7.7\%$、MAE 由 $0.245$ 降至 $0.145$）。
+
+\section{定性案例与错误方向}
+\label{app:cases}
+
+\paragraph{代表性 BlendATIS $K{=}3$ 案例（Llama-3.1-8B）。}
+在 BlendATIS \#257（“while telling me about the m80 aircraft list airports after how many canadian airlines flights use aircraft dh8”；标准意图 \texttt{\{atis\_aircraft, atis\_airport, atis\_quantity\}}）中，View~D 预测出全部三个意图（$\Delta_D{=}1.76$），而 View~G 在 \texttt{[atis\_aircraft, atis\_airport]} 处过早停止（$\Delta_G{=}5.76$）。Margin PoE 仲裁失败（$\Delta_G > \Delta_D$），而 Prefix-KV 盲验证将 \texttt{atis\_quantity} 排在首位（$0.00$\,nats，对比次优 \texttt{atis\_distance} 的 $-6.25$），与 $I_D$ 达成精确共识。相反，在 BlendATIS \#181（\texttt{\{atis\_capacity, atis\_distance, atis\_ground\_service\}}）中，View~G 停在 \texttt{[atis\_capacity, atis\_ground\_service]}，在 Prefix-KV 非规范顺序追加打分下高频先验 \texttt{atis\_flight}（$-3.93$\,nats）以极微弱优势压过 \texttt{atis\_distance}（$-3.94$\,nats），未能达成共识，展现了残余失败模式。
+
+\paragraph{NLU++ 错误方向。}
+在 NLU++ 全部 3,077 条 5 折 OOF 话轮上（Llama-3.1-8B BIO-CRF），View~G 的错误方向与 BlendX 形成鲜明反差：$K{=}0$（100\% 过报）、$K{=}1$（74.3\% 过报、9.7\% 漏报）、$K{=}2$（40.4\% 过报、29.6\% 漏报）、$K{=}3$（29.3\% 过报、43.3\% 漏报）、$K{\ge}4$（9.7\% 过报、69.5\% 漏报），同时 View~D 在 $K \in \{1,2\}$ 上产生 130 次过报——证实了 NLU++ 上的真子集触发主要源于良性的对话行为共现，而非 OOD 过早停止。
